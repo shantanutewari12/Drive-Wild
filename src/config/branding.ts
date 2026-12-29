@@ -4,10 +4,12 @@ export const BRANDING = {
   studio: 'Drive Wild',
   cars: {
     tharRoxx: { name: 'Thar Roxx', logo: '' },
-    thar3: { name: 'Thar 3-Door', logo: '' },
-    scorpioN: { name: 'Scorpio-N', logo: '' },
-    xuv700: { name: 'XUV700', logo: '' },
-    bolero: { name: 'Bolero', logo: '' },
+    bolero: { name: 'Land Rover', logo: '' },
+    raftaar: { name: 'McLaren', logo: '' },
+    vajra: { name: 'Aston Martin', logo: '' },
+    agni: { name: 'Jaguar', logo: '' },
+    gulabo: { name: 'Mini', logo: '' },
+    shikra: { name: 'Triumph', logo: '' },
   },
 } as const;
 

@@ -9,6 +9,8 @@ import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds
 import { makePerson, updateActors, type Actor } from '../world/Actors';
 import { ChunkStreamer, streamRadius } from '../world/Chunks';
 
+const FLYOVER_Z = 78;
+
 export function buildCity(
   _scene: THREE.Scene,
   physics: PhysicsWorld,
@@ -16,7 +18,7 @@ export function buildCity(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
+  physics.addGround(WORLD_HALF + 16);
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_SIZE + 32, WORLD_SIZE + 32),
@@ -59,6 +61,7 @@ export function buildCity(
       const z = gz * 26 + ((gx * 7) % 5) - 2;
       const ring = Math.hypot(x, z);
       if (ring > 28 && ring < 54) continue;
+      if (Math.abs(z - FLYOVER_Z) < 14 && Math.abs(x) < 84) continue;
       if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 28) continue;
       const h = 10 + ((gx * 3 + gz * 5 + 20) % 9) * 3.4;
       const w = 7 + ((gx + gz + 8) % 4);
@@ -142,20 +145,28 @@ export function buildCity(
     new THREE.BoxGeometry(70, 0.5, 8),
     new THREE.MeshStandardMaterial({ color: 0x4a4e58, roughness: 0.55, metalness: 0.25 }),
   );
-  deck.position.set(0, 5.2, 78);
+  deck.position.set(0, 5.2, FLYOVER_Z);
   group.add(deck);
-  physics.addBox(0, 5.2, 78, 35, 0.25, 4, 0.9);
+  physics.addBox(0, 5.2, FLYOVER_Z, 35, 0.25, 4);
   for (const x of [-28, 28]) {
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 5.2, 1.4), new THREE.MeshStandardMaterial({ color: 0x555860 }));
-    pillar.position.set(x, 2.6, 78);
+    pillar.position.set(x, 2.5, FLYOVER_Z);
     group.add(pillar);
-    physics.addBox(x, 2.6, 78, 0.7, 2.6, 0.7);
+    physics.addBox(x, 2.5, FLYOVER_Z, 0.7, 2.5, 0.7);
   }
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 16), new THREE.MeshStandardMaterial({ color: 0x555860 }));
-  ramp.position.set(-40, 2.6, 78);
-  ramp.rotation.z = 0.32;
-  group.add(ramp);
-  physics.addBox(-40, 2.5, 78, 5, 0.3, 8, 0.85);
+  // A ramp at each end, running from the road surface up to the deck.
+  const run = 36;
+  const rise = 5.45;
+  const slope = Math.atan2(rise, run);
+  const rampLength = Math.hypot(run, rise) + 0.6;
+  const rampMat = new THREE.MeshStandardMaterial({ color: 0x555860, roughness: 0.6 });
+  for (const end of [-1, 1]) {
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLength, 0.5, 8), rampMat);
+    ramp.position.set(end * (35 + run / 2), rise / 2 - 0.25 / Math.cos(slope), FLYOVER_Z);
+    ramp.rotation.z = -end * slope;
+    group.add(ramp);
+    physics.addBox(ramp.position.x, ramp.position.y, FLYOVER_Z, rampLength / 2, 0.25, 4, ramp.quaternion);
+  }
 
   const signals: { lights: THREE.Mesh[]; t: number }[] = [];
   const signalSpots = [
@@ -213,7 +224,7 @@ export function buildCity(
 
   return {
     group,
-    spawn: { x: 39, y: 1.6, z: 0, yaw: 0 },
+    spawn: { x: 39, y: 0.2, z: 0, yaw: 0 },
     checkpoints,
     racingLine,
     waterMeshes: [],

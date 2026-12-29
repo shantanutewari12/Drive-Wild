@@ -28,18 +28,18 @@ export class AIDriver {
       if (i > 6) break;
     }
     this.target = best;
-    const look = this.line[(this.target + 2) % this.line.length];
+    const look = this.line[(this.target + 3) % this.line.length];
     const yaw = this.vehicle.yaw();
-    const desired = Math.atan2(look.x - pos.x, look.z - pos.z);
-    let diff = desired - yaw;
+    let diff = Math.atan2(look.x - pos.x, look.z - pos.z) - yaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const steer = THREE.MathUtils.clamp(diff * 1.4, -1, 1);
+    const steer = THREE.MathUtils.clamp(diff * 1.6, -1, 1);
     const speed = Math.abs(this.vehicle.speed());
-    const corner = Math.abs(steer) > 0.45;
+    const top = (this.vehicle.stats.topSpeed / 3.6) * this.skill;
+    const corner = Math.abs(steer) > 0.4;
     return {
-      throttle: corner && speed > 18 * this.skill ? 0.25 : 0.9 * this.skill,
-      brake: corner && speed > 24 ? 0.4 : 0,
+      throttle: corner && speed > top * 0.55 ? 0.2 : 0.92,
+      brake: corner && speed > top * 0.62 ? 0.55 : 0,
       steer,
       handbrake: false,
       nitro: false,

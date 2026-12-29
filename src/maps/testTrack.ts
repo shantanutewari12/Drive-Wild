@@ -13,7 +13,7 @@ export function buildTestTrack(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
+  physics.addGround(WORLD_HALF + 16);
 
   const grass = new THREE.MeshStandardMaterial({
     map: makeAlbedo('#4d6b3a', 256, 20, 28),
@@ -60,19 +60,20 @@ export function buildTestTrack(
     wall.lookAt(0, 0.55, 0);
     wall.castShadow = quality.shadows;
     group.add(wall);
-    physics.addBox(x, 0.55, z, 0.7, 0.55, 1.6);
+    physics.addBox(x, 0.55, z, 0.6, 0.55, 1.6, wall.quaternion);
   }
 
   const ramp = new THREE.Mesh(
     new THREE.BoxGeometry(8, 0.4, 10),
     new THREE.MeshStandardMaterial({ color: 0x6a6e74, roughness: 0.5, metalness: 0.3 }),
   );
-  ramp.position.set(35, 0.7, 0);
+  // Beside the track, not across it. The collider uses the same tilt as the ramp you see.
+  ramp.position.set(56, 0.72, 0);
   ramp.rotation.x = -0.18;
   ramp.castShadow = true;
   ramp.receiveShadow = true;
   group.add(ramp);
-  physics.addBox(35, 0.55, 0, 4, 0.25, 5, 0.9);
+  physics.addBox(56, 0.72, 0, 4, 0.2, 5, ramp.quaternion);
 
   const start = new THREE.Mesh(
     new THREE.PlaneGeometry(14, 1.2),
@@ -104,7 +105,7 @@ export function buildTestTrack(
 
   return {
     group,
-    spawn: { x: 35, y: 1.35, z: 16, yaw: 0 },
+    spawn: { x: 35, y: 0.2, z: 4, yaw: 0 },
     checkpoints,
     racingLine,
     waterMeshes: [],

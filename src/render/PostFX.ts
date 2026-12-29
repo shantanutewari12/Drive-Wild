@@ -163,12 +163,18 @@ export class PostFX {
   private aoPass: ShaderPass;
   private depthTarget: THREE.WebGLRenderTarget;
   private quality: QualitySettings;
+  private renderer: THREE.WebGLRenderer;
+  private depthScale: number;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: QualitySettings) {
     this.quality = quality;
-    const size = renderer.getSize(new THREE.Vector2());
-    this.depthTarget = new THREE.WebGLRenderTarget(size.x, size.y);
-    this.depthTarget.depthTexture = new THREE.DepthTexture(size.x, size.y);
+    this.renderer = renderer;
+    this.depthScale = quality.level === 'low' ? 0.5 : 1;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const dw = Math.max(1, Math.floor(size.x * this.depthScale));
+    const dh = Math.max(1, Math.floor(size.y * this.depthScale));
+    this.depthTarget = new THREE.WebGLRenderTarget(dw, dh);
+    this.depthTarget.depthTexture = new THREE.DepthTexture(dw, dh);
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     this.aoPass = new ShaderPass(AoShader);
@@ -177,7 +183,7 @@ export class PostFX {
     this.aoPass.uniforms.samples.value = quality.aoSamples;
     this.aoPass.enabled = quality.ao;
     this.composer.addPass(this.aoPass);
-    this.bloom = new UnrealBloomPass(size, quality.bloomStrength * 0.55, quality.bloomRadius, 0.92);
+    this.bloom = new UnrealBloomPass(renderer.getSize(new THREE.Vector2()), quality.bloomStrength * 0.55, quality.bloomRadius, 0.92);
     this.bloom.enabled = quality.bloom;
     this.composer.addPass(this.bloom);
     this.fogPass = new ShaderPass(FogShader);
@@ -204,7 +210,8 @@ export class PostFX {
 
   setSize(w: number, h: number): void {
     this.composer.setSize(w, h);
-    this.depthTarget.setSize(w, h);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.depthTarget.setSize(Math.max(1, Math.floor(size.x * this.depthScale)), Math.max(1, Math.floor(size.y * this.depthScale)));
   }
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, time: number): void {

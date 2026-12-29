@@ -1,59 +1,105 @@
+import type { EngineSound } from '../config/cars';
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
-  private low: OscillatorNode | null = null;
-  private mid: OscillatorNode | null = null;
+  private voice: OscillatorNode | null = null;
+  private sub: OscillatorNode | null = null;
+  private whine: OscillatorNode | null = null;
+  private tone: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  private knockGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private skidGain: GainNode | null = null;
   private nitroGain: GainNode | null = null;
+  private profile: EngineSound | null = null;
   private started = false;
   muted = false;
 
   async unlock(): Promise<void> {
-    if (this.started) return;
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new Ctx();
-    await this.ctx.resume();
-    this.started = true;
-    this.startEngine();
-    this.startNoise('rain');
-    this.startNoise('ambient');
-    this.startNoise('skid');
-    this.startNoise('nitro');
+    if (!this.ctx) this.ctx = new Ctx();
+    if (this.ctx.state !== 'running') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        /* a tap may still be required */
+      }
+    }
+    if (!this.started) {
+      this.startEngine();
+      this.startNoise('rain');
+      this.startNoise('ambient');
+      this.startNoise('skid');
+      this.startNoise('nitro');
+      this.started = true;
+    }
+    this.playSilentUnlock();
+  }
+
+  setCar(profile: EngineSound): void {
+    this.profile = profile;
+    if (this.voice) this.voice.type = profile.wave;
+  }
+
+  private playSilentUnlock(): void {
+    if (!this.ctx) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    src.connect(this.ctx.destination);
+    src.start();
   }
 
   private startEngine(): void {
     if (!this.ctx) return;
-    this.low = this.ctx.createOscillator();
-    this.low.type = 'sine';
-    this.low.frequency.value = 42;
-    this.mid = this.ctx.createOscillator();
-    this.mid.type = 'triangle';
-    this.mid.frequency.value = 84;
-    const midGain = this.ctx.createGain();
-    midGain.gain.value = 0.22;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 180;
-    filter.Q.value = 0.7;
+    this.voice = this.ctx.createOscillator();
+    this.voice.type = 'sawtooth';
+    this.sub = this.ctx.createOscillator();
+    this.sub.type = 'sine';
+    this.whine = this.ctx.createOscillator();
+    this.whine.type = 'sine';
+    this.tone = this.ctx.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = 700;
+    const subGain = this.ctx.createGain();
+    subGain.gain.value = 0.55;
+    const whineGain = this.ctx.createGain();
+    whineGain.gain.value = 0.12;
     this.engineGain = this.ctx.createGain();
     this.engineGain.gain.value = 0;
-    this.low.connect(filter);
-    this.mid.connect(midGain);
-    midGain.connect(filter);
-    filter.connect(this.engineGain);
+    this.knockGain = this.ctx.createGain();
+    this.knockGain.gain.value = 0;
+    this.voice.connect(this.tone);
+    this.sub.connect(subGain);
+    subGain.connect(this.tone);
+    this.whine.connect(whineGain);
+    whineGain.connect(this.tone);
+    this.tone.connect(this.engineGain);
     this.engineGain.connect(this.ctx.destination);
-    this.low.start();
-    this.mid.start();
+    this.voice.start();
+    this.sub.start();
+    this.whine.start();
+
+    const knock = this.ctx.createBufferSource();
+    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    knock.buffer = buffer;
+    knock.loop = true;
+    const knockFilter = this.ctx.createBiquadFilter();
+    knockFilter.type = 'bandpass';
+    knockFilter.frequency.value = 180;
+    knock.connect(knockFilter);
+    knockFilter.connect(this.knockGain);
+    this.knockGain.connect(this.ctx.destination);
+    knock.start();
   }
 
-  /** Cut every voice immediately. Used when leaving or pausing a drive. */
   stop(): void {
     this.muted = true;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    for (const gain of [this.engineGain, this.rainGain, this.ambientGain, this.skidGain, this.nitroGain]) {
+    for (const gain of [this.engineGain, this.knockGain, this.rainGain, this.ambientGain, this.skidGain, this.nitroGain]) {
       if (!gain) continue;
       gain.gain.cancelScheduledValues(t);
       gain.gain.setValueAtTime(0, t);
@@ -62,6 +108,10 @@ export class AudioEngine {
 
   play(): void {
     this.muted = false;
+  }
+
+  state(): string {
+    return this.ctx?.state ?? 'none';
   }
 
   private startNoise(kind: 'rain' | 'ambient' | 'skid' | 'nitro'): void {
@@ -99,21 +149,28 @@ export class AudioEngine {
     src.start();
   }
 
-  update(speed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number, nitro = false): void {
-    if (!this.ctx || this.muted) {
+  update(speed: number, topSpeed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number, nitro = false): void {
+    if (!this.ctx || this.muted || !this.profile) {
       if (this.engineGain) this.engineGain.gain.value = 0;
       return;
     }
-    const idle = 38 + throttle * 18;
-    const revs = idle + Math.min(55, Math.abs(speed) * 1.6);
-    if (this.low) this.low.frequency.setTargetAtTime(revs, this.ctx.currentTime, 0.12);
-    if (this.mid) this.mid.frequency.setTargetAtTime(revs * 2, this.ctx.currentTime, 0.12);
-    if (this.engineGain) {
-      this.engineGain.gain.setTargetAtTime(0.045 + throttle * 0.05 + Math.min(0.04, Math.abs(speed) * 0.0012), this.ctx.currentTime, 0.08);
-    }
-    if (this.rainGain) this.rainGain.gain.setTargetAtTime(raining ? 0.05 : 0, this.ctx.currentTime, 0.3);
-    if (this.ambientGain) this.ambientGain.gain.setTargetAtTime(ambientLevel, this.ctx.currentTime, 0.3);
-    if (this.skidGain) this.skidGain.gain.setTargetAtTime(skidding ? 0.06 : 0, this.ctx.currentTime, 0.05);
-    if (this.nitroGain) this.nitroGain.gain.setTargetAtTime(nitro ? 0.08 : 0, this.ctx.currentTime, 0.06);
+    if (this.ctx.state !== 'running') void this.ctx.resume();
+    const p = this.profile;
+    const pace = Math.min(1, Math.abs(speed) / Math.max(8, topSpeed / 3.6));
+    const gear = p.gears <= 1 ? pace : (pace * p.gears) % 1;
+    const revs = p.idle + (p.max - p.idle) * (0.18 + 0.82 * (p.gears <= 1 ? pace : gear) + throttle * 0.08);
+    const now = this.ctx.currentTime;
+    this.voice?.frequency.setTargetAtTime(revs, now, 0.06);
+    this.sub?.frequency.setTargetAtTime(revs * 0.5, now, 0.06);
+    this.whine?.frequency.setTargetAtTime(revs * (1.6 + p.whine), now, 0.08);
+    if (this.sub) this.sub.detune.setTargetAtTime(p.sub * 8, now, 0.1);
+    const bright = p.bright[0] + (p.bright[1] - p.bright[0]) * Math.min(1, throttle * 0.7 + pace * 0.5);
+    this.tone?.frequency.setTargetAtTime(bright, now, 0.08);
+    this.engineGain?.gain.setTargetAtTime(0.035 + throttle * 0.045 + pace * 0.03, now, 0.06);
+    this.knockGain?.gain.setTargetAtTime(p.knock * (0.02 + throttle * 0.03), now, 0.08);
+    this.rainGain?.gain.setTargetAtTime(raining ? 0.05 : 0, now, 0.3);
+    this.ambientGain?.gain.setTargetAtTime(ambientLevel, now, 0.3);
+    this.skidGain?.gain.setTargetAtTime(skidding ? 0.05 : 0, now, 0.05);
+    this.nitroGain?.gain.setTargetAtTime(nitro ? 0.07 : 0, now, 0.06);
   }
 }

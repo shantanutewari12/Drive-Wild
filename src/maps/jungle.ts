@@ -100,26 +100,38 @@ function buildTrack(): TrackSample[] {
   return samples;
 }
 
-function nearestTrack(samples: TrackSample[], x: number, z: number): { dist: number; sample: TrackSample; side: number } {
+function nearestTrack(samples: TrackSample[], x: number, z: number): { dist: number; sample: TrackSample; side: number; roadY: number } {
   let best = Infinity;
   let sample = samples[0];
   let side = 0;
-  for (const s of samples) {
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const d = dx * dx + dz * dz;
+  let roadY = sample.y;
+  for (let i = 0; i < samples.length; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % samples.length];
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const len2 = abx * abx + abz * abz || 1;
+    const t = THREE.MathUtils.clamp(((x - a.x) * abx + (z - a.z) * abz) / len2, 0, 1);
+    const px = a.x + abx * t;
+    const pz = a.z + abz * t;
+    const d = (x - px) ** 2 + (z - pz) ** 2;
     if (d < best) {
       best = d;
-      sample = s;
-      side = dx * -s.tz + dz * s.tx;
+      sample = t < 0.5 ? a : b;
+      const tx = a.tx + (b.tx - a.tx) * t;
+      const tz = a.tz + (b.tz - a.tz) * t;
+      const n = Math.hypot(tx, tz) || 1;
+      side = (x - px) * (-tz / n) + (z - pz) * (tx / n);
+      const bank = a.bank + (b.bank - a.bank) * t;
+      roadY = a.y + (b.y - a.y) * t + side * Math.tan(bank);
     }
   }
-  return { dist: Math.sqrt(best), sample, side };
+  return { dist: Math.sqrt(best), sample, side, roadY };
 }
 
 export function jungleHeight(samples: TrackSample[], x: number, z: number): number {
   const near = nearestTrack(samples, x, z);
-  const roadY = near.sample.y + near.side * Math.tan(near.sample.bank);
+  const roadY = near.roadY;
   const hills = hillHeight(x, z) + 0.4;
   let y: number;
   if (near.dist < ROAD_HALF + 1.2) y = roadY;
@@ -127,12 +139,16 @@ export function jungleHeight(samples: TrackSample[], x: number, z: number): numb
     const blend = THREE.MathUtils.smoothstep(near.dist, ROAD_HALF + 1.2, ROAD_HALF + 10);
     y = THREE.MathUtils.lerp(roadY, hills, blend);
   }
-  if (inRiver(x, z) && near.dist > ROAD_HALF + 2) y -= 2.6;
+  if (near.dist > ROAD_HALF + 2) {
+    const across = 1 - THREE.MathUtils.smoothstep(Math.abs(z - RIVER_Z), 3.2, 8);
+    const along = 1 - THREE.MathUtils.smoothstep(Math.abs(x), 150, 175);
+    y -= 2.6 * across * along;
+  }
   return y + edgeRise(x, z, 22);
 }
 
 function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
-  const seg = quality.level === 'low' ? 72 : quality.level === 'medium' ? 96 : 120;
+  const seg = quality.level === 'low' ? 140 : quality.level === 'medium' ? 180 : 220;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -379,9 +395,8 @@ export function buildJungle(
   });
   stream.update(new THREE.Vector3(samples[0].x, 0, samples[0].z));
 
-  for (let i = 0; i < treeSpots.length; i += 3) {
-    const s = treeSpots[i];
-    physics.addBox(s.x, s.y + 1.6, s.z, 0.35, 1.6, 0.35, 0.5);
+  for (const s of treeSpots) {
+    if (nearestTrack(samples, s.x, s.z).dist < ROAD_HALF + 16) physics.addPost(s.x, s.y, s.z, 0.38, 3.4);
   }
 
   addSafetyWalls(physics);
@@ -421,7 +436,7 @@ export function buildJungle(
   );
   bridge.position.set(0, bridgeY, RIVER_Z);
   group.add(bridge);
-  physics.addBox(0, bridgeY, RIVER_Z, 4, 0.2, 8, 0.9);
+  physics.addBox(0, bridgeY, RIVER_Z, 4, 0.2, 8);
   const railMat = new THREE.MeshStandardMaterial({ color: 0x4a3824, roughness: 0.75 });
   for (const x of [-3.6, 3.6]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 16), railMat);
@@ -464,7 +479,7 @@ export function buildJungle(
 
   return {
     group,
-    spawn: { x: spawnSample.x, y: spawnSample.y + 1.15, z: spawnSample.z, yaw },
+    spawn: { x: spawnSample.x, y: spawnSample.y + 0.2, z: spawnSample.z, yaw },
     checkpoints,
     racingLine,
     waterMeshes,

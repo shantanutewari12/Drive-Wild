@@ -23,26 +23,26 @@ export interface QualitySettings {
 export const QUALITY: Record<QualityLevel, QualitySettings> = {
   low: {
     level: 'low',
-    pixelRatio: 1,
+    pixelRatio: 1.25,
     shadows: false,
     shadowMapSize: 512,
     bloom: true,
-    bloomStrength: 0.35,
-    bloomRadius: 0.3,
+    bloomStrength: 0.28,
+    bloomRadius: 0.25,
     reflections: true,
-    reflectionScale: 0.25,
+    reflectionScale: 0.18,
     volumetricFog: true,
-    fogSteps: 8,
-    rainCount: 400,
+    fogSteps: 6,
+    rainCount: 220,
     treeCount: 80,
     anisotropy: 1,
     antialias: false,
     ao: true,
-    aoSamples: 6,
+    aoSamples: 4,
   },
   medium: {
     level: 'medium',
-    pixelRatio: 1.25,
+    pixelRatio: 1.75,
     shadows: true,
     shadowMapSize: 1024,
     bloom: true,
@@ -61,7 +61,7 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
   },
   high: {
     level: 'high',
-    pixelRatio: 1.75,
+    pixelRatio: 2,
     shadows: true,
     shadowMapSize: 2048,
     bloom: true,
@@ -81,7 +81,9 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
 };
 
 export function detectQuality(): QualityLevel {
-  const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const mobileUa = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  const mobile = mobileUa || touch;
   const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
   const cores = navigator.hardwareConcurrency ?? 4;
   const canvas = document.createElement('canvas');
@@ -89,7 +91,8 @@ export function detectQuality(): QualityLevel {
   const renderer = gl ? String(gl.getParameter(gl.RENDERER) || '') : '';
   const weakGpu = /mali-4|adreno 3|intel hd 4|swiftshader/i.test(renderer);
 
-  if (mobile || weakGpu || mem <= 3 || cores <= 4) return 'low';
+  if (weakGpu || mem <= 2 || cores <= 2) return 'low';
+  if (mobile || mem <= 4 || cores <= 4) return 'medium';
   if (mem <= 6 || cores <= 6) return 'medium';
   return 'high';
 }

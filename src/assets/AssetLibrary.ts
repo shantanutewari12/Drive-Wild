@@ -4,66 +4,39 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import type { CarId } from '../config/branding';
+import type { AvatarId } from '../vehicles/Driver';
 
 const BASE = import.meta.env.BASE_URL;
 const asset = (path: string) => `${BASE}${path}`;
 
+const car = (name: string) => ({
+  high: asset(`assets/cars/${name}-lod0.glb`),
+  low: asset(`assets/cars/${name}-lod1.glb`),
+});
+
 export const CAR_MODELS: Record<CarId, { high: string; low: string }> = {
-  tharRoxx: { high: asset('assets/cars/offroad-4x4-lod0.glb'), low: asset('assets/cars/offroad-4x4-lod1.glb') },
-  thar3: { high: asset('assets/cars/hatchback-lod0.glb'), low: asset('assets/cars/hatchback-lod1.glb') },
-  scorpioN: { high: asset('assets/cars/military-lod0.glb'), low: asset('assets/cars/military-lod1.glb') },
-  xuv700: { high: asset('assets/cars/suv-lod0.glb'), low: asset('assets/cars/suv-lod1.glb') },
-  bolero: { high: asset('assets/cars/pickup-lod0.glb'), low: asset('assets/cars/pickup-lod1.glb') },
+  tharRoxx: car('offroad-4x4'),
+  bolero: car('pickup'),
+  raftaar: car('formula'),
+  vajra: car('supercar'),
+  agni: car('super-v1'),
+  gulabo: car('coupe'),
+  shikra: car('bike'),
 };
 
-export const JUNGLE_ASSETS = [
-  'assets/cars/offroad-4x4-lod0.glb',
-  'assets/cars/offroad-4x4-lod1.glb',
-  'assets/cars/hatchback-lod0.glb',
-  'assets/cars/hatchback-lod1.glb',
-  'assets/cars/military-lod0.glb',
-  'assets/cars/military-lod1.glb',
-  'assets/cars/suv-lod0.glb',
-  'assets/cars/suv-lod1.glb',
-  'assets/cars/pickup-lod0.glb',
-  'assets/cars/pickup-lod1.glb',
-  'assets/hdri/rainforest_trail_1k.hdr',
-  'assets/textures/mud_diff.jpg',
-  'assets/textures/mud_nor.jpg',
-  'assets/textures/mud_rough.jpg',
-  'assets/textures/forest_diff.jpg',
-  'assets/textures/forest_nor.jpg',
-  'assets/textures/forest_rough.jpg',
-  'assets/nature/CommonTree_1.glb',
-  'assets/nature/CommonTree_2.glb',
-  'assets/nature/CommonTree_3.glb',
-  'assets/nature/CommonTree_5.glb',
-  'assets/nature/PineTree_1.glb',
-  'assets/nature/PineTree_3.glb',
-  'assets/nature/Willow_2.glb',
-  'assets/nature/BirchTree_2.glb',
-  'assets/nature/Bush_1.glb',
-  'assets/nature/Bush_2.glb',
-  'assets/nature/BushBerries_1.glb',
-  'assets/nature/Grass.glb',
-  'assets/nature/Grass_2.glb',
-  'assets/nature/Plant_1.glb',
-  'assets/nature/Plant_3.glb',
-  'assets/nature/Flowers.glb',
-  'assets/nature/Rock_1.glb',
-  'assets/nature/Rock_3.glb',
-  'assets/nature/Rock_5.glb',
-  'assets/nature/Rock_Moss_2.glb',
-  'assets/nature/Rock_Moss_4.glb',
-  'assets/nature/TreeStump_Moss.glb',
-  'assets/nature/WoodLog_Moss.glb',
-  'assets/buildings/Tent.glb',
-  'assets/buildings/House_3.glb',
-  'assets/buildings/Fence.glb',
-  'assets/buildings/Bonfire.glb',
-  'basis/basis_transcoder.js',
-  'basis/basis_transcoder.wasm',
-].map(asset);
+const PEOPLE: Record<AvatarId, string> = {
+  male: asset('assets/people/man.glb'),
+  female: asset('assets/people/woman.glb'),
+};
+
+const JUNGLE_MODELS = [
+  'nature/CommonTree_1', 'nature/CommonTree_2', 'nature/CommonTree_3', 'nature/CommonTree_5',
+  'nature/PineTree_1', 'nature/PineTree_3', 'nature/Willow_2', 'nature/BirchTree_2',
+  'nature/Bush_1', 'nature/Bush_2', 'nature/BushBerries_1', 'nature/Grass', 'nature/Grass_2',
+  'nature/Plant_1', 'nature/Plant_3', 'nature/Flowers', 'nature/Rock_1', 'nature/Rock_3',
+  'nature/Rock_5', 'nature/Rock_Moss_2', 'nature/Rock_Moss_4', 'nature/TreeStump_Moss', 'nature/WoodLog_Moss',
+  'buildings/Tent', 'buildings/House_3', 'buildings/Fence', 'buildings/Bonfire',
+];
 
 export interface PbrSet {
   map: THREE.Texture;
@@ -73,69 +46,107 @@ export interface PbrSet {
 
 class AssetLibrary {
   cars = new Map<CarId, { high: THREE.Group; low: THREE.Group }>();
+  people: Partial<Record<AvatarId, THREE.Group>> = {};
   hdri: THREE.DataTexture | null = null;
   mud: PbrSet | null = null;
   forest: PbrSet | null = null;
   models = new Map<string, THREE.Group>();
-  ready = false;
+  jungleReady = false;
 
-  async load(renderer: THREE.WebGLRenderer, onProgress: (p: number, text: string) => void): Promise<void> {
-    if (this.ready) return;
+  private gltf: GLTFLoader | null = null;
+  private tex = new THREE.TextureLoader();
+  private pending = new Map<string, Promise<unknown>>();
+
+  prepare(renderer: THREE.WebGLRenderer): void {
+    if (this.gltf) return;
     const ktx2 = new KTX2Loader().setTranscoderPath(`${BASE}basis/`).detectSupport(renderer);
-    const gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-    const tex = new THREE.TextureLoader();
+    this.gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  }
+
+  /** Load only the rider and the chosen vehicle, so the menu can appear quickly. */
+  async loadStart(carId: CarId, hd: boolean, onProgress: (p: number, text: string) => void): Promise<void> {
+    const jobs = [
+      this.ensurePerson('male', onProgress),
+      this.ensurePerson('female', onProgress),
+      this.ensureCar(carId, hd, onProgress),
+    ];
+    await Promise.all(jobs);
+  }
+
+  async ensurePerson(id: AvatarId, onProgress?: (p: number, text: string) => void): Promise<void> {
+    if (this.people[id]) return;
+    this.people[id] = fitPerson(await this.loadGltf(PEOPLE[id], onProgress));
+  }
+
+  async ensureCar(id: CarId, hd: boolean, onProgress?: (p: number, text: string) => void): Promise<void> {
+    const paths = CAR_MODELS[id];
+    const have = this.cars.get(id);
+    if (have && (!hd || have.high !== have.low)) return;
+    const low = have?.low ?? (await this.loadGltf(paths.low, onProgress));
+    const high = hd ? await this.loadGltf(paths.high, onProgress) : low;
+    this.cars.set(id, { high, low });
+  }
+
+  async ensureJungle(onProgress?: (p: number, text: string) => void): Promise<void> {
+    if (this.jungleReady) return;
     const rgbe = new RGBELoader();
-    const total = JUNGLE_ASSETS.length;
-    let done = 0;
-    const tick = (label: string) => {
-      done++;
-      onProgress(done / total, label);
-    };
-
-    const loadGltf = async (url: string) => {
-      const file = await gltf.loadAsync(url);
-      tick(`Loaded ${url.split('/').pop()}`);
-      return file.scene;
-    };
-    const loadTex = async (url: string, srgb: boolean) => {
-      const map = await tex.loadAsync(url);
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      map.anisotropy = 8;
-      tick(`Loaded ${url.split('/').pop()}`);
-      return map;
-    };
-
-    for (const id of Object.keys(CAR_MODELS) as CarId[]) {
-      const paths = CAR_MODELS[id];
-      this.cars.set(id, {
-        high: await loadGltf(paths.high),
-        low: await loadGltf(paths.low),
-      });
-    }
     this.hdri = await rgbe.loadAsync(asset('assets/hdri/rainforest_trail_1k.hdr'));
     this.hdri.mapping = THREE.EquirectangularReflectionMapping;
-    tick('Loaded rainforest sky');
-
-    this.mud = {
-      map: await loadTex(asset('assets/textures/mud_diff.jpg'), true),
-      normalMap: await loadTex(asset('assets/textures/mud_nor.jpg'), false),
-      roughnessMap: await loadTex(asset('assets/textures/mud_rough.jpg'), false),
-    };
-    this.forest = {
-      map: await loadTex(asset('assets/textures/forest_diff.jpg'), true),
-      normalMap: await loadTex(asset('assets/textures/forest_nor.jpg'), false),
-      roughnessMap: await loadTex(asset('assets/textures/forest_rough.jpg'), false),
-    };
-
-    const modelUrls = JUNGLE_ASSETS.filter((url) => url.includes('/nature/') || url.includes('/buildings/'));
-    for (const url of modelUrls) {
-      const scene = await loadGltf(url);
-      const key = url.split('/').pop()!.replace('.glb', '');
-      this.models.set(key, scene);
-    }
-    this.ready = true;
+    onProgress?.(0.2, 'Loaded rainforest sky');
+    const [mudDiff, mudNor, mudRough, forestDiff, forestNor, forestRough] = await Promise.all([
+      this.loadTex(asset('assets/textures/mud_diff.jpg'), true),
+      this.loadTex(asset('assets/textures/mud_nor.jpg'), false),
+      this.loadTex(asset('assets/textures/mud_rough.jpg'), false),
+      this.loadTex(asset('assets/textures/forest_diff.jpg'), true),
+      this.loadTex(asset('assets/textures/forest_nor.jpg'), false),
+      this.loadTex(asset('assets/textures/forest_rough.jpg'), false),
+    ]);
+    this.mud = { map: mudDiff, normalMap: mudNor, roughnessMap: mudRough };
+    this.forest = { map: forestDiff, normalMap: forestNor, roughnessMap: forestRough };
+    onProgress?.(0.45, 'Loaded jungle ground');
+    let done = 0;
+    await Promise.all(
+      JUNGLE_MODELS.map(async (name) => {
+        const scene = await this.loadGltf(asset(`assets/${name}.glb`));
+        this.models.set(name.split('/').pop()!, scene);
+        done++;
+        onProgress?.(0.45 + (done / JUNGLE_MODELS.length) * 0.55, 'Loading jungle scenery');
+      }),
+    );
+    this.jungleReady = true;
   }
+
+  private loadGltf(url: string, onProgress?: (p: number, text: string) => void): Promise<THREE.Group> {
+    const existing = this.pending.get(url) as Promise<THREE.Group> | undefined;
+    if (existing) return existing;
+    const job = this.gltf!.loadAsync(url).then((file) => {
+      file.scene.animations = file.animations;
+      onProgress?.(1, `Loaded ${url.split('/').pop()}`);
+      return file.scene;
+    });
+    this.pending.set(url, job);
+    return job;
+  }
+
+  private async loadTex(url: string, srgb: boolean): Promise<THREE.Texture> {
+    const map = await this.tex.loadAsync(url);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    map.anisotropy = 8;
+    return map;
+  }
+}
+
+/** Quaternius riders load about 4.8 m tall. Scale them to a real standing height. */
+function fitPerson(scene: THREE.Group): THREE.Group {
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const height = Math.max(0.001, box.max.y - box.min.y);
+  const scale = 1.72 / height;
+  scene.scale.setScalar(scale);
+  scene.position.y -= box.min.y * scale;
+  scene.updateMatrixWorld(true);
+  return scene;
 }
 
 export const assets = new AssetLibrary();

@@ -17,10 +17,10 @@ export function addSafetyWalls(physics: PhysicsWorld, groundY = 0): void {
   const thick = 3.2;
   const hy = 16;
   const y = groundY + hy;
-  physics.addBox(0, y, half, WORLD_HALF + 10, hy, thick, 0.35);
-  physics.addBox(0, y, -half, WORLD_HALF + 10, hy, thick, 0.35);
-  physics.addBox(half, y, 0, thick, hy, WORLD_HALF + 10, 0.35);
-  physics.addBox(-half, y, 0, thick, hy, WORLD_HALF + 10, 0.35);
+  physics.addBox(0, y, half, WORLD_HALF + 10, hy, thick);
+  physics.addBox(0, y, -half, WORLD_HALF + 10, hy, thick);
+  physics.addBox(half, y, 0, thick, hy, WORLD_HALF + 10);
+  physics.addBox(-half, y, 0, thick, hy, WORLD_HALF + 10);
 }
 
 function ridgeGeometry(peak: number, segs: number): THREE.PlaneGeometry {
@@ -32,6 +32,14 @@ function ridgeGeometry(peak: number, segs: number): THREE.PlaneGeometry {
     const rise = edgeRise(pos.getX(i), pos.getZ(i), peak);
     pos.setY(i, rise > 0.02 ? rise : -2.4);
   }
+  // Keep only the hills themselves, so there is no hidden floor under the map.
+  const index = Array.from(geo.index!.array);
+  const hills: number[] = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = index.slice(i, i + 3);
+    if (tri.some((v) => pos.getY(v) > 0)) hills.push(...tri);
+  }
+  geo.setIndex(hills);
   geo.computeVertexNormals();
   return geo;
 }
@@ -41,19 +49,18 @@ export function addNaturalBounds(
   physics: PhysicsWorld,
   material: THREE.Material,
   peak = 18,
-  collideRidge = true,
 ): void {
   const geo = ridgeGeometry(peak, 56);
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   group.add(mesh);
-  if (collideRidge) {
-    const pos = geo.attributes.position;
-    const vertices = new Float32Array(pos.array as ArrayLike<number>);
-    const indices = geo.index ? new Uint32Array(geo.index.array as ArrayLike<number>) : new Uint32Array();
-    physics.addTrimesh(vertices, indices);
-  }
+  addMeshCollider(physics, geo);
   addSafetyWalls(physics);
+}
+
+/** Collide with exactly the triangles that are drawn. */
+export function addMeshCollider(physics: PhysicsWorld, geo: THREE.BufferGeometry): void {
+  physics.addTrimesh(new Float32Array(geo.attributes.position.array), new Uint32Array(geo.index!.array));
 }
 
 export function worldMinimap(): { minX: number; maxX: number; minZ: number; maxZ: number } {

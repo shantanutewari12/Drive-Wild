@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 export default defineConfig(({ mode }) => ({
@@ -15,4 +16,15 @@ export default defineConfig(({ mode }) => ({
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 2000,
   },
+  plugins: [
+    {
+      name: 'drive-wild-cache-version',
+      closeBundle() {
+        if (mode !== 'production') return;
+        const file = 'dist/sw.js';
+        const stamp = Date.now().toString(36);
+        writeFileSync(file, readFileSync(file, 'utf8').replaceAll('__BUILD__', stamp));
+      },
+    },
+  ],
 }));

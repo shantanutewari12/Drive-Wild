@@ -23,7 +23,7 @@ export class Input {
   constructor() {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ControlLeft', 'ControlRight'].includes(e.code)) {
         e.preventDefault();
       }
     });

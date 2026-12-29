@@ -33,23 +33,27 @@ export class HUD {
           <div class="nitro-label">NITRO</div>
           <div class="nitro-track"><div id="nitro-fill"></div></div>
         </div>
-        <button id="btn-reset" class="reset-btn hidden" type="button">Reset car</button>
         <div id="touch" class="touch hidden">
           <div class="steer-pad">
-            <button data-act="left" type="button">◀</button>
-            <button data-act="right" type="button">▶</button>
+            <button data-act="left" type="button" aria-label="Steer left">◀</button>
+            <button data-act="right" type="button" aria-label="Steer right">▶</button>
+          </div>
+          <div class="aux-pad">
+            <button id="btn-reset" type="button">Reset</button>
+            <button data-act="camera" type="button">Camera</button>
           </div>
           <div class="pedals">
             <button data-act="nitro" type="button">Nitro</button>
+            <button data-act="hand" type="button">Hand<br />brake</button>
             <button data-act="brake" type="button">Brake</button>
-            <button data-act="hand" type="button">Hand</button>
             <button data-act="gas" type="button">Gas</button>
           </div>
         </div>
+        <button id="btn-reset-desk" class="reset-desk hidden" type="button">Reset car</button>
       </div>
       <div id="menu" class="panel">
         <h1>Drive Wild</h1>
-        <p class="tag">Mahindra-inspired SUV racing</p>
+        <p class="tag">Open-world driving</p>
         <div class="menu-grid">
           <label>Mode
             <select id="mode">
@@ -78,7 +82,7 @@ export class HUD {
         </div>
         <div id="garage"></div>
         <button id="btn-start" class="primary" type="button">Start</button>
-        <p class="help">Desktop: WASD / arrows, Shift nitro, Space handbrake, C camera, R reset, Esc pause</p>
+        <p class="help">Desktop: WASD or arrows, N or Shift for nitro, Ctrl or Space for handbrake, C camera, R reset, Esc pause. Phone: use the on-screen buttons.</p>
         <label class="tilt"><input id="tilt" type="checkbox" /> Tilt steering (mobile)</label>
       </div>
       <div id="pause" class="panel hidden">
@@ -93,7 +97,6 @@ export class HUD {
         <p id="load-text">Starting…</p>
       </div>
       <button id="btn-update" class="update-btn hidden" type="button">Update available</button>
-      <div id="rotate" class="rotate hidden">Rotate to landscape for the best drive</div>
     `;
     this.root = host;
     this.speedEl = host.querySelector('#speed-val')!;
@@ -119,12 +122,23 @@ export class HUD {
     this.loadEl.classList.add('hidden');
   }
 
+  showLoader(text: string): void {
+    this.loadEl.classList.remove('hidden');
+    this.setLoading(0.05, text);
+  }
+
   showMenu(show: boolean): void {
     this.menuEl.classList.toggle('hidden', !show);
   }
 
   showHud(show: boolean): void {
     this.root.querySelector('#hud')!.classList.toggle('hidden', !show);
+    this.syncReset(show);
+  }
+
+  syncReset(hudVisible: boolean): void {
+    const touch = document.body.classList.contains('is-touch');
+    this.root.querySelector('#btn-reset-desk')!.classList.toggle('hidden', !hudVisible || touch);
   }
 
   showPause(show: boolean): void {
@@ -144,7 +158,7 @@ export class HUD {
     this.nitroFill.style.width = `${Math.round(Math.max(0, Math.min(1, amount)) * 100)}%`;
   }
 
-  showReset(show: boolean): void {
-    this.resetBtn.classList.toggle('hidden', !show);
+  flashReset(): void {
+    this.resetBtn.classList.add('need');
   }
 }

@@ -16,7 +16,7 @@ export function buildVillage(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
+  physics.addGround(WORLD_HALF + 16);
 
   const field = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_SIZE + 32, WORLD_SIZE + 32),
@@ -55,6 +55,7 @@ export function buildVillage(
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r * 0.92;
     if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 30) continue;
+    if (Math.abs(x) < 8 || Math.abs(z) < 8) continue;
     const hut = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 4.5), hutMat);
     hut.position.set(x, 1.6, z);
     hut.castShadow = quality.shadows;
@@ -71,17 +72,19 @@ export function buildVillage(
     new THREE.CylinderGeometry(1.4, 1.6, 1.4, 12),
     new THREE.MeshStandardMaterial({ color: 0x8a8680, roughness: 0.7, metalness: 0.15 }),
   );
-  well.position.set(0, 0.7, 0);
+  // Beside the crossroads, not in the middle of it.
+  const wellAt = 12;
+  well.position.set(wellAt, 0.7, wellAt);
   group.add(well);
-  physics.addBox(0, 0.7, 0, 1.5, 0.7, 1.5);
+  physics.addPost(wellAt, 0, wellAt, 1.6, 1.4);
   const water = new THREE.Mesh(
     new THREE.CircleGeometry(1.1, 12),
     new THREE.MeshPhysicalMaterial({ color: 0x3d6d78, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.8 }),
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.set(0, 1.35, 0);
+  water.position.set(wellAt, 1.41, wellAt);
   group.add(water);
-  addPlanarReflection(group, 2.2, 2.2, 0, 1.36, 0, quality, 0x6a9098);
+  addPlanarReflection(group, 2.2, 2.2, wellAt, 1.42, wellAt, quality, 0x6a9098);
 
   const cropGeo = new THREE.BoxGeometry(0.3, 0.8, 0.3);
   const cropMat = new THREE.MeshStandardMaterial({ color: 0xc2b14a, roughness: 0.9 });
@@ -125,7 +128,7 @@ export function buildVillage(
   const well2 = well.clone();
   well2.position.set(48, 0.7, 36);
   group.add(well2);
-  physics.addBox(48, 0.7, 36, 1.5, 0.7, 1.5);
+  physics.addPost(48, 0, 36, 1.6, 1.4);
 
   const actors: Actor[] = [];
   for (let i = 0; i < 8; i++) {
@@ -167,7 +170,7 @@ export function buildVillage(
 
   return {
     group,
-    spawn: { x: 32, y: 1.6, z: 0, yaw: 0 },
+    spawn: { x: 32, y: 0.2, z: 0, yaw: 0 },
     checkpoints,
     racingLine,
     waterMeshes: [water],

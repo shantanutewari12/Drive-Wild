@@ -2,201 +2,117 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { CarStats } from '../config/cars';
 import type { DriveInput } from '../core/Input';
-import type { CarVisual } from '../vehicles/CarFactory';
+import type { CarVisual } from '../vehicles/CarVisual';
+
+export interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const WHEELS = [0, 1, 2, 3];
+const SUSPENSION_LENGTH = 0.3;
 
 export class Vehicle {
-  stats: CarStats;
-  visual: CarVisual;
-  body: RAPIER.RigidBody;
-  controller: RAPIER.DynamicRayCastVehicleController;
+  readonly stats: CarStats;
+  readonly visual: CarVisual;
+  readonly body: RAPIER.RigidBody;
+  readonly controller: RAPIER.DynamicRayCastVehicleController;
   steer = 0;
   nitro = 1;
   boosting = false;
-  spawn: { x: number; y: number; z: number; yaw: number };
-  private gravityY: number;
-  private flames: THREE.Mesh[] = [];
-  private flameLight: THREE.PointLight | null = null;
+  sliding = false;
 
-  constructor(
-    world: RAPIER.World,
-    stats: CarStats,
-    visual: CarVisual,
-    spawn: { x: number; y: number; z: number; yaw: number },
-    gravityY = -9.81,
-  ) {
+  private readonly spawn: Pose;
+  private readonly inertia: THREE.Vector3;
+  private readonly wheelbase: number;
+  /** Pull per kg that keeps the tyres loaded. Higher than real gravity on the Moon so it stays drivable. */
+  private readonly load: number;
+  private readonly extraLoad: number;
+  private readonly from = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  private readonly to = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  private readonly rot = new THREE.Quaternion();
+  private readonly up = new THREE.Vector3();
+  private readonly forward = new THREE.Vector3();
+  private spin = [0, 0];
+  private handbrake = false;
+  private lean = 0;
+
+  constructor(world: RAPIER.World, stats: CarStats, visual: CarVisual, spawn: Pose, gravityY = -9.81) {
     this.stats = stats;
     this.visual = visual;
     this.spawn = spawn;
-    this.gravityY = gravityY;
+    const gravity = Math.abs(gravityY);
+    this.extraLoad = gravity < 4 ? 3.5 : 0;
+    this.load = gravity + this.extraLoad;
 
-    const hx = stats.width * 0.38;
-    const hy = stats.height * 0.22;
-    const hz = stats.length * 0.38;
-    const desc = RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(spawn.x, spawn.y, spawn.z)
-      .setRotation(yawQuat(spawn.yaw))
-      .setCanSleep(false)
-      .setLinearDamping(0.04)
-      .setAngularDamping(Math.abs(gravityY) < 4 ? 5.5 : 2.4)
-      .setCcdEnabled(true);
-    this.body = world.createRigidBody(desc);
-    const density = stats.mass / (hx * 2 * hy * 2 * hz * 2);
+    const { mass, width, height, length, com, sag } = stats;
+    const anchors = visual.wheelAnchors;
+    this.wheelbase = anchors[0].z - anchors[2].z;
+    const middle = (anchors[0].z + anchors[2].z) / 2;
+    this.inertia = new THREE.Vector3(
+      (mass * (height ** 2 + length ** 2)) / 12,
+      (mass * (width ** 2 + length ** 2)) / 12,
+      (mass * (width ** 2 + height ** 2)) / 8,
+    );
+    this.body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(spawn.x, spawn.y, spawn.z)
+        .setRotation(yawQuat(spawn.yaw))
+        .setCanSleep(false)
+        .setCcdEnabled(true)
+        .setAngularDamping(0.6)
+        // The mass sits low and is set by hand, so the body shape cannot make the car top-heavy.
+        .setAdditionalMassProperties(mass, { x: 0, y: com, z: middle }, this.inertia, { x: 0, y: 0, z: 0, w: 1 }),
+    );
+    const bike = stats.kind === 'bike';
+    const floor = 0.32;
+    const roof = Math.max(floor + 0.4, height * 0.8);
+    const edge = 0.1;
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hx, hy, hz)
-        .setDensity(density)
-        .setFriction(0.25)
-        .setRestitution(0.02)
-        .setTranslation(0, hy + 0.28, 0),
+      RAPIER.ColliderDesc.roundCuboid(width * (bike ? 0.36 : 0.48) - edge, (roof - floor) / 2 - edge, length * 0.48 - edge, edge)
+        .setTranslation(0, (roof + floor) / 2, 0)
+        .setDensity(0)
+        // Slippery bodywork slides along walls and kerbs instead of digging in and rolling over.
+        .setFriction(0.1)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setRestitution(0),
       this.body,
     );
 
     this.controller = world.createVehicleController(this.body);
     this.controller.indexUpAxis = 1;
     this.controller.setIndexForwardAxis = 2;
-
-    const wheelY = 0.18;
-    const wx = stats.width * 0.46;
-    const wz = stats.length * 0.32;
-    const anchors = visual.wheelAnchors;
-    const wheels: [number, number, number][] = anchors
-      ? anchors.map((a) => [a.x, a.y, a.z])
-      : [
-          [wx, wheelY, wz],
-          [-wx, wheelY, wz],
-          [wx, wheelY, -wz],
-          [-wx, wheelY, -wz],
-        ];
-    const radius = visual.wheelRadius ?? stats.wheelRadius;
-    const rest = Math.max(0.28, stats.suspensionRest);
-    for (let i = 0; i < 4; i++) {
-      const [x, y, z] = wheels[i];
+    // Spring rate follows from how far the car should sink at rest; dampers sit close to critical.
+    const stiffness = this.load / (4 * sag);
+    const critical = Math.sqrt(stiffness);
+    for (const i of WHEELS) {
+      const a = anchors[i];
       this.controller.addWheel(
-        { x, y, z },
+        { x: a.x, y: a.y + SUSPENSION_LENGTH - sag, z: a.z },
         { x: 0, y: -1, z: 0 },
         { x: -1, y: 0, z: 0 },
-        rest,
-        radius,
+        SUSPENSION_LENGTH,
+        visual.wheelRadius,
       );
-      this.controller.setWheelSuspensionStiffness(i, 46);
-      this.controller.setWheelSuspensionCompression(i, 4.6);
-      this.controller.setWheelSuspensionRelaxation(i, 5.4);
-      this.controller.setWheelMaxSuspensionTravel(i, 0.32);
-      this.controller.setWheelFrictionSlip(i, stats.grip);
-      this.controller.setWheelSideFrictionStiffness(i, 0.7);
+      this.controller.setWheelSuspensionStiffness(i, stiffness);
+      this.controller.setWheelSuspensionCompression(i, critical * 0.7);
+      this.controller.setWheelSuspensionRelaxation(i, critical * 0.95);
+      this.controller.setWheelMaxSuspensionTravel(i, SUSPENSION_LENGTH);
+      this.controller.setWheelMaxSuspensionForce(i, mass * this.load * 1.5);
+      this.controller.setWheelSideFrictionStiffness(i, 0.8);
     }
-
-    this.attachFlames();
+    this.readBody();
+    this.snap();
   }
 
+  /** Forward speed in m/s. Negative when reversing. */
   speed(): number {
-    return this.controller.currentVehicleSpeed();
-  }
-
-  applyInput(input: DriveInput, dt: number, gripScale = 1): void {
-    const speed = this.speed();
-    const wantsBoost = input.nitro && input.throttle > 0 && this.nitro > 0.02 && speed > -1;
-    this.boosting = wantsBoost;
-    if (wantsBoost) this.nitro = Math.max(0, this.nitro - dt * 0.22);
-    else this.nitro = Math.min(1, this.nitro + dt * 0.18);
-
-    const boost = this.boosting ? 1.28 : 1;
-    const max = this.stats.maxSpeed * (this.boosting ? 1.12 : 1);
-    let engine = 0;
-    const grounded = [0, 1, 2, 3].filter((i) => this.controller.wheelIsInContact(i)).length;
-    if (input.throttle > 0 && speed < max && grounded >= 2) {
-      const curve = 1 - Math.pow(Math.max(0, speed) / max, 1.35);
-      const moonScale = Math.abs(this.gravityY) < 4 ? 0.62 : 1;
-      engine = this.stats.engineForce * input.throttle * boost * Math.max(0.18, curve) * moonScale;
-    } else if (input.brake > 0) {
-      if (speed > 0.35) engine = 0;
-      else engine = -this.stats.engineForce * 0.18 * input.brake;
-    }
-
-    for (let i = 0; i < 4; i++) this.controller.setWheelEngineForce(i, engine);
-
-    const steerLimit = this.stats.steerAngle * (1 - Math.min(0.72, Math.abs(speed) / (max * 0.5)));
-    const targetSteer = input.steer * steerLimit;
-    this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, 1 - Math.pow(0.004, dt));
-    this.controller.setWheelSteering(0, this.steer);
-    this.controller.setWheelSteering(1, this.steer);
-
-    const brake = input.handbrake ? this.stats.brakeForce * 2.1 : input.brake * this.stats.brakeForce * 2.4;
-    const rearBrake = input.handbrake ? this.stats.brakeForce * 3.2 : brake;
-    this.controller.setWheelBrake(0, brake * 0.75);
-    this.controller.setWheelBrake(1, brake * 0.75);
-    this.controller.setWheelBrake(2, rearBrake);
-    this.controller.setWheelBrake(3, rearBrake);
-
-    const grip = this.stats.grip * gripScale;
-    const slip = input.handbrake ? grip * 0.32 : grip;
-    this.controller.setWheelFrictionSlip(2, slip);
-    this.controller.setWheelFrictionSlip(3, slip);
-    this.controller.setWheelFrictionSlip(0, grip);
-    this.controller.setWheelFrictionSlip(1, grip);
-    if (gripScale < 0.85) {
-      const v = this.body.linvel();
-      this.body.setLinvel({ x: v.x * (1 - (1 - gripScale) * 0.35 * dt), y: v.y, z: v.z * (1 - (1 - gripScale) * 0.35 * dt) }, true);
-    }
-
-    this.applyStability(speed, dt);
-    this.updateFlames();
-  }
-
-  updateController(dt: number): void {
-    this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
-  }
-
-  syncVisual(): void {
-    const t = this.body.translation();
-    const r = this.body.rotation();
-    const lift = this.visual.kind === 'gltf' ? 0 : 0.55;
-    this.visual.root.position.set(t.x, t.y + lift, t.z);
-    this.visual.root.quaternion.set(r.x, r.y, r.z, r.w);
-
-    if (this.visual.kind === 'gltf' && this.visual.spinNodes && this.visual.steerNodes && this.visual.wheelRestY) {
-      for (let i = 0; i < 4; i++) {
-        const suspension = this.controller.wheelSuspensionLength(i) ?? this.stats.suspensionRest;
-        const steering = this.controller.wheelSteering(i) ?? 0;
-        const rotation = this.controller.wheelRotation(i) ?? 0;
-        const spin = this.visual.spinNodes[i];
-        const steerNode = this.visual.steerNodes[i];
-        const rest = Math.max(0.28, this.stats.suspensionRest);
-        spin.position.y = this.visual.wheelRestY[i] - (suspension - rest);
-        spin.rotation.set(rotation, 0, 0);
-        if (i < 2) steerNode.rotation.y = steering;
-      }
-      if (this.visual.steeringWheel) this.visual.steeringWheel.rotation.z = -this.steer * 1.6;
-      return;
-    }
-
-    for (let i = 0; i < 4; i++) {
-      const wheel = this.visual.wheels[i];
-      const connection = this.controller.wheelChassisConnectionPointCs(i);
-      const suspension = this.controller.wheelSuspensionLength(i) ?? this.stats.suspensionRest;
-      const steering = this.controller.wheelSteering(i) ?? 0;
-      const rotation = this.controller.wheelRotation(i) ?? 0;
-      if (!connection) continue;
-      wheel.position.set(connection.x, connection.y - suspension, connection.z);
-      const qSteer = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), steering);
-      const qSpin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-1, 0, 0), rotation);
-      wheel.quaternion.copy(qSteer).multiply(qSpin);
-    }
-  }
-
-  reset(pose?: { x: number; y: number; z: number; yaw: number }): void {
-    const p = pose ?? this.spawn;
-    this.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
-    this.body.setRotation(yawQuat(p.yaw), true);
-    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.steer = 0;
-    this.boosting = false;
-  }
-
-  upright(): number {
-    const r = this.body.rotation();
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
-    return up.y;
+    const v = this.body.linvel();
+    return v.x * this.forward.x + v.y * this.forward.y + v.z * this.forward.z;
   }
 
   position(): THREE.Vector3 {
@@ -205,75 +121,188 @@ export class Vehicle {
   }
 
   yaw(): number {
-    const r = this.body.rotation();
-    const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-    const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-    return e.y;
+    return Math.atan2(this.forward.x, this.forward.z);
   }
 
-  private applyStability(speed: number, dt: number): void {
-    const contacts = [0, 1, 2, 3].filter((i) => this.controller.wheelIsInContact(i)).length;
-    if (contacts < 2) return;
-    const yaw = this.body.angvel().y;
-    this.body.addTorque({ x: 0, y: -yaw * this.stats.mass * 0.08, z: 0 }, true);
-    if (Math.abs(this.gravityY) < 4) {
-      const av = this.body.angvel();
-      this.body.setAngvel({ x: av.x * 0.55, y: av.y, z: av.z * 0.55 }, true);
-      const r = this.body.rotation();
-      const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-      if (up.y < 0.98) {
-        const yawNow = this.yaw();
-        const blended = new THREE.Quaternion().slerpQuaternions(
-          q,
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawNow),
-          0.18,
-        );
-        this.body.setRotation({ x: blended.x, y: blended.y, z: blended.z, w: blended.w }, true);
+  /** 1 when level, 0 on its side, -1 on its roof. */
+  upright(): number {
+    return this.up.y;
+  }
+
+  /** One physics step of driving. `grip` is lower on mud and water. */
+  drive(input: DriveInput, dt: number, grip = 1): void {
+    const s = this.stats;
+    this.readBody();
+    const v = this.speed();
+    const contacts = WHEELS.filter((i) => this.controller.wheelIsInContact(i));
+
+    const canBoost = input.nitro && input.throttle > 0 && this.nitro > (this.boosting ? 0 : 0.1);
+    this.boosting = canBoost;
+    this.nitro = THREE.MathUtils.clamp(this.nitro + dt * (canBoost ? -0.2 : 0.12), 0, 1);
+
+    const top = (s.topSpeed / 3.6) * (canBoost ? 1.15 : 1);
+    const pace = Math.max(0, v) / top;
+    const drag = v > 3 ? (1 - grip) * 5 : 0;
+    let push = 0;
+    let brake = 0;
+    if (input.brake > 0 && v > 0.5) brake = s.brake * input.brake;
+    else if (input.brake > 0) push = -s.accel * 0.45 * input.brake * Math.max(0, 1 + v / 10);
+    else if (input.throttle > 0) push = s.accel * (canBoost ? 1.5 : 1) * input.throttle * Math.max(0, 1 - pace * pace) - drag;
+    else brake = Math.abs(v) < 0.6 ? 3 : 0.5 + Math.abs(v) * 0.03 + drag;
+
+    this.handbrake = input.handbrake;
+    const tyre = s.grip * grip;
+    for (const i of WHEELS) {
+      const locked = input.handbrake && i > 1;
+      this.controller.setWheelEngineForce(i, locked ? 0 : (push * s.mass) / 4);
+      // Rapier takes braking as an impulse per step, so it has to be scaled by the step length.
+      this.controller.setWheelBrake(i, ((locked ? s.brake * 0.9 : brake) * s.mass * dt) / 4);
+      this.controller.setWheelFrictionSlip(i, locked ? tyre * 0.6 : tyre);
+    }
+
+    // Never steer harder than the tyres can hold at this speed.
+    const hold = tyre * this.load * (1 + s.downforce * pace * pace) * 0.9;
+    const limit = Math.min(s.steer, Math.atan((this.wheelbase * hold) / Math.max(1, v * v)) * 1.15);
+    const target = input.steer * limit;
+    this.steer += (target - this.steer) * (1 - Math.exp(-dt * (Math.abs(target) > Math.abs(this.steer) ? 6 : 11)));
+    this.controller.setWheelSteering(0, this.steer);
+    this.controller.setWheelSteering(1, this.steer);
+
+    if (contacts.length >= 3) {
+      const press = -s.mass * (this.extraLoad + s.downforce * this.load * pace * pace) * dt;
+      this.body.applyImpulse({ x: this.up.x * press, y: this.up.y * press, z: this.up.z * press }, true);
+    }
+    this.balance(contacts, dt);
+
+    const av = this.body.angvel();
+    const side = this.sideSpeed();
+    this.sliding = contacts.length >= 2 && (Math.abs(side) > 3.5 || (input.handbrake && Math.abs(v) > 4));
+    // A bike leans until gravity and cornering force line up with the rider.
+    const leanTo = s.kind === 'bike' ? THREE.MathUtils.clamp(Math.atan2(v * av.y, Math.max(6, this.load)), -0.9, 0.9) : 0;
+    this.lean += (leanTo - this.lean) * (1 - Math.exp(-dt * 7));
+
+    this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
+    const roll = (v / this.visual.wheelRadius) * dt;
+    this.spin[0] += roll;
+    if (!this.handbrake) this.spin[1] += roll;
+  }
+
+  /** Call once after every physics step. */
+  afterStep(): void {
+    this.calm();
+    this.from.p.copy(this.to.p);
+    this.from.q.copy(this.to.q);
+    this.readBody();
+    const t = this.body.translation();
+    this.to.p.set(t.x, t.y, t.z);
+    this.to.q.copy(this.rot);
+  }
+
+  /** Draw the car between the last two physics steps, so motion stays smooth at any frame rate. */
+  syncVisual(alpha = 1): void {
+    const { root, tilt, wheels, steeringWheel, driver } = this.visual;
+    root.position.lerpVectors(this.from.p, this.to.p, alpha);
+    root.quaternion.slerpQuaternions(this.from.q, this.to.q, alpha);
+    tilt.rotation.z = -this.lean;
+
+    const rest = SUSPENSION_LENGTH - this.stats.sag;
+    wheels.forEach((w, i) => {
+      const first = wheels.length === 2 ? i * 2 : i;
+      const length = this.controller.wheelSuspensionLength(first) ?? rest;
+      w.spin.position.y = w.restY - (length - rest);
+      w.spin.quaternion.copy(w.base).multiply(turn.setFromAxisAngle(X_AXIS, this.spin[first > 1 ? 1 : 0]));
+      if (w.steer) w.steer.quaternion.copy(w.steerBase).multiply(turn.setFromAxisAngle(UP, this.steer));
+    });
+    if (steeringWheel) {
+      const angle = (this.steer / this.stats.steer) * 1.9;
+      steeringWheel.node.quaternion.copy(steeringWheel.base).multiply(turn.setFromAxisAngle(steeringWheel.axis, angle));
+    }
+    driver?.update();
+    this.visual.flames.update(this.boosting);
+  }
+
+  reset(pose: Pose = this.spawn): void {
+    this.body.setTranslation({ x: pose.x, y: pose.y, z: pose.z }, true);
+    this.body.setRotation(yawQuat(pose.yaw), true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.resetForces(true);
+    this.body.resetTorques(true);
+    this.steer = 0;
+    this.lean = 0;
+    this.boosting = false;
+    this.readBody();
+    this.snap();
+  }
+
+  private snap(): void {
+    const t = this.body.translation();
+    this.to.p.set(t.x, t.y, t.z);
+    this.to.q.copy(this.rot);
+    this.from.p.copy(this.to.p);
+    this.from.q.copy(this.to.q);
+  }
+
+  private readBody(): void {
+    const r = this.body.rotation();
+    this.rot.set(r.x, r.y, r.z, r.w);
+    this.up.copy(UP).applyQuaternion(this.rot);
+    this.forward.set(0, 0, 1).applyQuaternion(this.rot);
+  }
+
+  private sideSpeed(): number {
+    const v = this.body.linvel();
+    side.set(1, 0, 0).applyQuaternion(this.rot);
+    return v.x * side.x + v.y * side.y + v.z * side.z;
+  }
+
+  /** Anti-roll: pulls the body level with the road, or with the horizon while in the air. */
+  private balance(contacts: number[], dt: number): void {
+    const target = level.set(0, 0, 0);
+    const grounded = contacts.length >= 2;
+    if (grounded) {
+      for (const i of contacts) {
+        const n = this.controller.wheelContactNormal(i);
+        if (n) target.add(work.set(n.x, n.y, n.z));
       }
     }
-    void speed;
-    void dt;
+    if (target.lengthSq() < 0.01 || this.up.y < 0.3) target.copy(UP);
+    target.normalize();
+    const inverse = turn.copy(this.rot).invert();
+    const error = work.crossVectors(this.up, target);
+    // On its roof the two directions are opposite and give no turning direction, so roll it over.
+    if (this.up.dot(target) < -0.7) error.copy(this.forward);
+    error.applyQuaternion(inverse);
+    const av = this.body.angvel();
+    const spin = side.set(av.x, av.y, av.z).applyQuaternion(inverse);
+    const bike = this.stats.kind === 'bike';
+    const [rollPull, rollDamp, pitchPull, pitchDamp] = grounded ? (bike ? [140, 22, 14, 5] : [28, 6, 4, 2]) : [14, 5, 9, 4];
+    const twist = error.set((error.x * pitchPull - spin.x * pitchDamp) * this.inertia.x, 0, (error.z * rollPull - spin.z * rollDamp) * this.inertia.z);
+    twist.multiplyScalar(dt).applyQuaternion(this.rot);
+    this.body.applyTorqueImpulse(twist, true);
   }
 
-  private attachFlames(): void {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffb347,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      depthTest: false,
-    });
-    const anchors = this.visual.wheelAnchors;
-    const rear = anchors ? Math.min(...anchors.map((a) => a.z)) - 0.85 : -this.stats.length * 0.52;
-    for (const x of [-0.55, 0.55]) {
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.95, 8), mat.clone());
-      flame.rotation.x = Math.PI / 2;
-      flame.position.set(x, 0.38, rear);
-      flame.visible = false;
-      flame.renderOrder = 4;
-      this.visual.root.add(flame);
-      this.flames.push(flame);
-    }
-    this.flameLight = new THREE.PointLight(0xff7a22, 0, 8, 2);
-    this.flameLight.position.set(0, 0.5, rear);
-    this.visual.root.add(this.flameLight);
-  }
-
-  private updateFlames(): void {
-    for (const flame of this.flames) {
-      flame.visible = this.boosting;
-      const mat = flame.material as THREE.MeshBasicMaterial;
-      mat.opacity = this.boosting ? 0.95 : 0;
-      const pulse = 0.9 + Math.random() * 0.35;
-      flame.scale.set(pulse, pulse * (this.boosting ? 1.45 : 1), pulse);
-      mat.color.setHSL(0.06 + Math.random() * 0.05, 1, 0.58);
-    }
-    if (this.flameLight) this.flameLight.intensity = this.boosting ? 6 : 0;
+  /** Cap the spin and upward kick a crash can cause. */
+  private calm(): void {
+    const av = this.body.angvel();
+    const r = this.body.rotation();
+    const q = turn.set(r.x, r.y, r.z, r.w);
+    const spin = work.set(av.x, av.y, av.z).applyQuaternion(level4.copy(q).invert());
+    const { x, y, z } = spin;
+    spin.set(THREE.MathUtils.clamp(x, -2.5, 2.5), THREE.MathUtils.clamp(y, -3.5, 3.5), THREE.MathUtils.clamp(z, -2.5, 2.5));
+    if (spin.x !== x || spin.y !== y || spin.z !== z) this.body.setAngvel(spin.applyQuaternion(q), true);
+    const v = this.body.linvel();
+    if (v.y > 9) this.body.setLinvel({ x: v.x, y: 9, z: v.z }, true);
   }
 }
 
+// Scratch objects, reused every step to avoid garbage.
+const turn = new THREE.Quaternion();
+const level4 = new THREE.Quaternion();
+const work = new THREE.Vector3();
+const level = new THREE.Vector3();
+const side = new THREE.Vector3();
+
 function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
-  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  return { x: q.x, y: q.y, z: q.z, w: q.w };
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 }

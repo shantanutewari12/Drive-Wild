@@ -4,7 +4,7 @@ import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoughness } from '../render/Textures';
-import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, edgeRise, worldMinimap } from './bounds';
+import { WORLD_SIZE, addMeshCollider, addNaturalBounds, edgeRise, worldMinimap } from './bounds';
 import { ChunkStreamer, cellKey, streamRadius } from '../world/Chunks';
 
 const CRATERS = [
@@ -41,7 +41,7 @@ export function buildMoon(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  const segs = quality.level === 'low' ? 64 : 96;
+  const segs = quality.level === 'low' ? 96 : 140;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -59,7 +59,7 @@ export function buildMoon(
   );
   dust.receiveShadow = true;
   group.add(dust);
-  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
+  addMeshCollider(physics, geo);
 
   const craterMat = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.95, metalness: 0.03 });
   for (const c of CRATERS) {
@@ -145,7 +145,7 @@ export function buildMoon(
 
   return {
     group,
-    spawn: { x: 34, y: 1.8, z: 0, yaw: 0 },
+    spawn: { x: 34, y: moonHeight(34, 0) + 0.25, z: 0, yaw: 0 },
     checkpoints,
     racingLine,
     waterMeshes: [],
