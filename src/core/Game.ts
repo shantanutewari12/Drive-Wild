@@ -23,6 +23,7 @@ import { AIDriver } from '../ai/AIDriver';
 import { formatTime, RaceState } from '../modes/RaceState';
 import { registerServiceWorker } from '../pwa/registerSW';
 import { bindTouchControls } from '../ui/TouchControls';
+import { Splashes } from '../fx/Splashes';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -57,6 +58,7 @@ export class Game {
   private aiRace: RaceState[] = [];
   private stuckTime = 0;
   private resetQueued = false;
+  private splashes = new Splashes();
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
@@ -208,6 +210,7 @@ export class Game {
     const builder = MAP_BUILDERS[this.mapId] ?? buildTestTrack;
     this.map = builder(this.scene, this.physics, cfg, q);
     this.scene.add(this.map.group);
+    this.scene.add(this.splashes.points);
     if (this.mapId !== 'jungle' && this.map.wetRoadMeshes[0]) {
       addPlanarReflection(this.map.group, 18, 10, this.map.spawn.x, 0.07, this.map.spawn.z, q, 0x778888);
     }
@@ -220,7 +223,7 @@ export class Game {
     const paint = PAINTS.find((p) => p.id === this.save.paintId)?.color ?? PAINTS[0].color;
     const visual = assets.ready ? createGltfCar(stats.id, paint, q.level === 'low') : createCarMesh(stats, paint);
     this.scene.add(visual.root);
-    this.vehicle = new Vehicle(this.physics.world, stats, visual, this.map.spawn);
+    this.vehicle = new Vehicle(this.physics.world, stats, visual, this.map.spawn, cfg.gravity);
     this.vehicle.syncVisual();
     this.camera.position.copy(this.vehicle.position()).add(new THREE.Vector3(-8, 4, 0));
     this.camera.lookAt(this.vehicle.position());
@@ -242,7 +245,7 @@ export class Game {
           z: this.map.spawn.z - 6 - i * 6,
           yaw: this.map.spawn.yaw,
         };
-        const aiCar = new Vehicle(this.physics.world, aiStats, aiVisual, spawn);
+        const aiCar = new Vehicle(this.physics.world, aiStats, aiVisual, spawn, cfg.gravity);
         aiCar.syncVisual();
         this.ai.push(new AIDriver(aiCar, this.map.racingLine, 0.78 + i * 0.06));
         const rs = new RaceState(this.map.checkpoints, cfg.laps);
@@ -309,7 +312,8 @@ export class Game {
       }
       this.acc += dt;
       while (this.acc >= this.step) {
-        this.vehicle.applyInput(drive, this.step);
+        const surface = this.map?.surfaceAt?.(this.vehicle.position().x, this.vehicle.position().z);
+        this.vehicle.applyInput(drive, this.step, surface?.grip ?? 1);
         this.vehicle.updateController(this.step);
         for (const driver of this.ai) {
           driver.vehicle.applyInput(driver.think(), this.step);
@@ -320,6 +324,11 @@ export class Game {
       }
       this.vehicle.syncVisual();
       for (const driver of this.ai) driver.vehicle.syncVisual();
+      const carPos = this.vehicle.position();
+      this.map?.update?.(dt, carPos, this.time);
+      const surface = this.map?.surfaceAt?.(carPos.x, carPos.z);
+      if (surface && surface.splash !== 'none') this.splashes.burst(carPos, surface.splash, Math.abs(this.vehicle.speed()));
+      this.splashes.update(dt);
       this.updateCamera(dt);
       this.followSun();
       const kmh = this.vehicle.speed() * 3.6;

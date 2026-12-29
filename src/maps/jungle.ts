@@ -36,12 +36,39 @@ function trackPoint(a: number): { x: number; z: number } {
 }
 
 function hillHeight(x: number, z: number): number {
+  const mountains = Math.max(0, Math.hypot(x + 150, z - 140) < 70 ? 10 - Math.hypot(x + 150, z - 140) * 0.12 : 0);
   return (
-    Math.sin(x * 0.035) * 2.4 +
-    Math.cos(z * 0.028) * 2.1 +
-    Math.sin((x + z) * 0.018) * 1.6 +
-    Math.sin(x * 0.09) * Math.cos(z * 0.07) * 0.7
+    Math.sin(x * 0.035) * 3.4 +
+    Math.cos(z * 0.028) * 3.0 +
+    Math.sin((x + z) * 0.018) * 2.2 +
+    Math.sin(x * 0.09) * Math.cos(z * 0.07) * 0.9 +
+    mountains
   );
+}
+
+const RIVER_Z = 58;
+const MUD_PATCHES = [
+  { x: 18, z: 22, r: 7 },
+  { x: -36, z: -18, r: 8 },
+  { x: 70, z: -40, r: 6.5 },
+  { x: -80, z: 30, r: 7.5 },
+];
+const CLEARINGS = [
+  { x: 20, z: -70, r: 22 },
+  { x: -90, z: -50, r: 18 },
+  { x: 100, z: 20, r: 16 },
+];
+
+function inRiver(x: number, z: number): boolean {
+  return Math.abs(z - RIVER_Z) < 6.5 && x > -170 && x < 170;
+}
+
+function inMud(x: number, z: number): boolean {
+  return MUD_PATCHES.some((p) => Math.hypot(x - p.x, z - p.z) < p.r);
+}
+
+function inClearing(x: number, z: number): boolean {
+  return CLEARINGS.some((p) => Math.hypot(x - p.x, z - p.z) < p.r);
 }
 
 function buildTrack(): TrackSample[] {
@@ -93,9 +120,14 @@ export function jungleHeight(samples: TrackSample[], x: number, z: number): numb
   const near = nearestTrack(samples, x, z);
   const roadY = near.sample.y + near.side * Math.tan(near.sample.bank);
   const hills = hillHeight(x, z) + 0.4;
-  if (near.dist < ROAD_HALF + 1.2) return roadY + edgeRise(x, z, 22);
-  const blend = THREE.MathUtils.smoothstep(near.dist, ROAD_HALF + 1.2, ROAD_HALF + 10);
-  return THREE.MathUtils.lerp(roadY, hills, blend) + edgeRise(x, z, 22);
+  let y: number;
+  if (near.dist < ROAD_HALF + 1.2) y = roadY;
+  else {
+    const blend = THREE.MathUtils.smoothstep(near.dist, ROAD_HALF + 1.2, ROAD_HALF + 10);
+    y = THREE.MathUtils.lerp(roadY, hills, blend);
+  }
+  if (inRiver(x, z) && near.dist > ROAD_HALF + 2) y -= 2.6;
+  return y + edgeRise(x, z, 22);
 }
 
 function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
@@ -291,6 +323,7 @@ export function buildJungle(
       if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 10) continue;
       const near = nearestTrack(samples, x, z);
       if (near.dist < minR || near.dist > maxR) continue;
+      if (inRiver(x, z) || inClearing(x, z)) continue;
       spots.push({
         x,
         y: jungleHeight(samples, x, z),
@@ -343,6 +376,65 @@ export function buildJungle(
   placeBuilding('Bonfire', 56, 24, 0.7, 0);
   for (let i = 0; i < 6; i++) placeBuilding('Fence', 54 + i * 1.6, 12, 1.3, 0.2);
 
+  const waterMat = new THREE.MeshPhysicalMaterial({
+    color: 0x2f6d78,
+    roughness: 0.08,
+    metalness: 0.12,
+    transmission: 0.2,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const riverY = jungleHeight(samples, 24, RIVER_Z) + 0.55;
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(340, 14), waterMat);
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(0, riverY, RIVER_Z);
+  group.add(river);
+  waterMeshes.push(river);
+  addPlanarReflection(group, 18, 8, 0, riverY + 0.03, RIVER_Z, quality, 0x6f8d86);
+
+  const bridgeY = riverY + 1.15;
+  const bridge = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 0.4, 16),
+    new THREE.MeshStandardMaterial({ color: 0x6a5136, roughness: 0.8 }),
+  );
+  bridge.position.set(0, bridgeY, RIVER_Z);
+  group.add(bridge);
+  physics.addBox(0, bridgeY, RIVER_Z, 4, 0.2, 8, 0.9);
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x4a3824, roughness: 0.75 });
+  for (const x of [-3.6, 3.6]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 16), railMat);
+    rail.position.set(x, bridgeY + 0.5, RIVER_Z);
+    group.add(rail);
+  }
+
+  const cliff = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 9, 4),
+    new THREE.MeshStandardMaterial({ color: 0x5d5a52, roughness: 0.92 }),
+  );
+  cliff.position.set(148, riverY + 3.4, RIVER_Z + 7.2);
+  group.add(cliff);
+  physics.addBox(148, riverY + 3.4, RIVER_Z + 7.2, 5, 4.5, 2);
+  const fall = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.5, 9),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xc5eef8,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.08,
+      side: THREE.DoubleSide,
+    }),
+  );
+  fall.position.set(148, riverY + 3.6, RIVER_Z + 4.8);
+  group.add(fall);
+
+  const mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3424, roughness: 0.95, metalness: 0.02 });
+  for (const patch of MUD_PATCHES) {
+    const mud = new THREE.Mesh(new THREE.CircleGeometry(patch.r, 18), mudMat);
+    mud.rotation.x = -Math.PI / 2;
+    mud.position.set(patch.x, jungleHeight(samples, patch.x, patch.z) + 0.04, patch.z);
+    group.add(mud);
+  }
+
   const racingLine = samples.map((s) => new THREE.Vector3(s.x, s.y + 0.4, s.z));
   const checkpoints = [0, 24, 48, 72].map((i) => racingLine[i].clone());
   const spawnSample = samples[0];
@@ -357,5 +449,10 @@ export function buildJungle(
     wetRoadMeshes: [road],
     neonMeshes: [],
     minimapBounds: worldMinimap(),
+    surfaceAt: (x, z) => {
+      if (inRiver(x, z)) return { grip: 0.42, splash: 'water', kind: 'water' };
+      if (inMud(x, z)) return { grip: 0.55, splash: 'mud', kind: 'mud' };
+      return { grip: 1, splash: 'none', kind: 'dirt' };
+    },
   };
 }

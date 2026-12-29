@@ -3,6 +3,14 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 
+export type SurfaceKind = 'road' | 'mud' | 'water' | 'dust' | 'dirt';
+
+export interface SurfaceSample {
+  grip: number;
+  splash: 'none' | 'mud' | 'water' | 'dust';
+  kind: SurfaceKind;
+}
+
 export interface BuiltMap {
   group: THREE.Group;
   spawn: { x: number; y: number; z: number; yaw: number };
@@ -12,6 +20,8 @@ export interface BuiltMap {
   wetRoadMeshes: THREE.Mesh[];
   neonMeshes: THREE.Mesh[];
   minimapBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  surfaceAt?: (x: number, z: number) => SurfaceSample;
+  update?: (dt: number, car: THREE.Vector3, time: number) => void;
 }
 
 export type MapBuilder = (

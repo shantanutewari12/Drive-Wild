@@ -4,7 +4,34 @@ import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoughness } from '../render/Textures';
-import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
+import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, edgeRise, worldMinimap } from './bounds';
+
+const CRATERS = [
+  { x: 20, z: 10, r: 9 },
+  { x: -30, z: 24, r: 12 },
+  { x: 48, z: -36, r: 8 },
+  { x: -70, z: -20, r: 14 },
+  { x: 90, z: 50, r: 11 },
+  { x: -110, z: 80, r: 16 },
+  { x: 60, z: 110, r: 10 },
+  { x: -40, z: -100, r: 13 },
+];
+
+function moonHeight(x: number, z: number): number {
+  let y =
+    Math.sin(x * 0.03) * 0.35 +
+    Math.cos(z * 0.025) * 0.28 +
+    Math.sin((x + z) * 0.015) * 0.22;
+  for (const c of CRATERS) {
+    const d = Math.hypot(x - c.x, z - c.z);
+    if (d < c.r) y -= (1 - d / c.r) * 0.18;
+    else if (d < c.r + 2.2) y += 0.22;
+  }
+  const onTrack = Math.abs(Math.hypot(x, z) - 34) < 10;
+  const nearSpawn = Math.hypot(x - 34, z) < 16;
+  if (onTrack || nearSpawn) y *= 0.12;
+  return y + edgeRise(x, z, 20);
+}
 
 export function buildMoon(
   scene: THREE.Scene,
@@ -13,10 +40,14 @@ export function buildMoon(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
-
+  const segs = quality.level === 'low' ? 64 : 96;
+  const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, moonHeight(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
   const dust = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD_SIZE + 32, WORLD_SIZE + 32, 32, 32),
+    geo,
     new THREE.MeshStandardMaterial({
       map: makeAlbedo('#8d8a84', 256, 16, 28),
       roughnessMap: makeRoughness(0.95, 14),
@@ -25,18 +56,15 @@ export function buildMoon(
       metalness: 0.02,
     }),
   );
-  dust.rotation.x = -Math.PI / 2;
   dust.receiveShadow = true;
   group.add(dust);
+  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
 
   const craterMat = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.95, metalness: 0.03 });
-  const craterCount = quality.level === 'low' ? 22 : 36;
-  for (let i = 0; i < craterCount; i++) {
-    const a = (i / craterCount) * Math.PI * 2;
-    const r = 18 + (i % 7) * 26;
-    const crater = new THREE.Mesh(new THREE.TorusGeometry(3 + (i % 4), 0.7, 6, 16), craterMat);
+  for (const c of CRATERS) {
+    const crater = new THREE.Mesh(new THREE.TorusGeometry(c.r, 0.7, 6, 18), craterMat);
     crater.rotation.x = Math.PI / 2;
-    crater.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r);
+    crater.position.set(c.x, moonHeight(c.x, c.z) + 0.2, c.z);
     group.add(crater);
   }
 
@@ -52,7 +80,7 @@ export function buildMoon(
   for (let i = 0; i < rocks.count; i++) {
     const x = ((i * 47) % 420) - 210;
     const z = ((i * 89) % 420) - 210;
-    dummy.position.set(x, 0.4, z);
+    dummy.position.set(x, moonHeight(x, z) + 0.4, z);
     dummy.rotation.set(i * 0.3, i * 0.17, i * 0.11);
     dummy.scale.setScalar(0.5 + (i % 5) * 0.22);
     dummy.updateMatrix();
@@ -61,15 +89,15 @@ export function buildMoon(
   group.add(rocks);
 
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(8, 24, 24),
+    new THREE.SphereGeometry(14, 28, 28),
     new THREE.MeshStandardMaterial({
       color: 0x3a78c2,
-      emissive: 0x1a3a66,
-      emissiveIntensity: 0.4,
-      roughness: 0.6,
+      emissive: 0x1a4a88,
+      emissiveIntensity: 0.7,
+      roughness: 0.55,
     }),
   );
-  earth.position.set(-40, 55, -80);
+  earth.position.set(18, 62, 150);
   group.add(earth);
   void scene;
 
@@ -96,7 +124,7 @@ export function buildMoon(
   const checkpoints: THREE.Vector3[] = [];
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    const p = new THREE.Vector3(Math.cos(a) * 34, 0.5, Math.sin(a) * 34);
+    const p = new THREE.Vector3(Math.cos(a) * 34, moonHeight(Math.cos(a) * 34, Math.sin(a) * 34) + 0.5, Math.sin(a) * 34);
     racingLine.push(p);
     if (i % 4 === 0) checkpoints.push(p.clone());
   }
@@ -110,5 +138,6 @@ export function buildMoon(
     wetRoadMeshes: [],
     neonMeshes: [],
     minimapBounds: worldMinimap(),
+    surfaceAt: () => ({ grip: 0.88, splash: 'dust', kind: 'dust' }),
   };
 }

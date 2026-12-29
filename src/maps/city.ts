@@ -6,6 +6,7 @@ import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoadTexture, makeRoughness } from '../render/Textures';
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
+import { makePerson, updateActors, type Actor } from '../world/Actors';
 
 export function buildCity(
   _scene: THREE.Scene,
@@ -106,6 +107,90 @@ export function buildCity(
   }
   group.add(poles);
 
+  const walkMat = new THREE.MeshStandardMaterial({ color: 0x8a8680, roughness: 0.9 });
+  for (const side of [-1, 1]) {
+    const walk = new THREE.Mesh(new THREE.RingGeometry(46.2, 49.2, 64), walkMat);
+    walk.rotation.x = -Math.PI / 2;
+    walk.position.y = 0.04;
+    group.add(walk);
+    void side;
+  }
+
+  const shopMat = new THREE.MeshStandardMaterial({ color: 0x8a4a32, roughness: 0.7, emissive: 0x3a180c, emissiveIntensity: 0.4 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2;
+    const x = Math.cos(a) * 56;
+    const z = Math.sin(a) * 56;
+    const shop = new THREE.Mesh(new THREE.BoxGeometry(6, 3.4, 4.5), shopMat);
+    shop.position.set(x, 1.7, z);
+    group.add(shop);
+    physics.addBox(x, 1.7, z, 3, 1.7, 2.25);
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.5, 0.15),
+      new THREE.MeshStandardMaterial({ color: 0xffcc66, emissive: 0xffaa33, emissiveIntensity: 2.4 }),
+    );
+    sign.position.set(x, 3.5, z);
+    group.add(sign);
+    neonMeshes.push(sign);
+  }
+
+  const deck = new THREE.Mesh(
+    new THREE.BoxGeometry(70, 0.5, 8),
+    new THREE.MeshStandardMaterial({ color: 0x4a4e58, roughness: 0.55, metalness: 0.25 }),
+  );
+  deck.position.set(0, 5.2, 78);
+  group.add(deck);
+  physics.addBox(0, 5.2, 78, 35, 0.25, 4, 0.9);
+  for (const x of [-28, 28]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 5.2, 1.4), new THREE.MeshStandardMaterial({ color: 0x555860 }));
+    pillar.position.set(x, 2.6, 78);
+    group.add(pillar);
+    physics.addBox(x, 2.6, 78, 0.7, 2.6, 0.7);
+  }
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 16), new THREE.MeshStandardMaterial({ color: 0x555860 }));
+  ramp.position.set(-40, 2.6, 78);
+  ramp.rotation.z = 0.32;
+  group.add(ramp);
+  physics.addBox(-40, 2.5, 78, 5, 0.3, 8, 0.85);
+
+  const signals: { lights: THREE.Mesh[]; t: number }[] = [];
+  const signalSpots = [
+    [39, 8],
+    [-39, -8],
+    [8, 39],
+    [-8, -39],
+  ];
+  for (const [x, z] of signalSpots) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.2, 6), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    pole.position.set(x, 2.1, z);
+    group.add(pole);
+    const lights: THREE.Mesh[] = [];
+    const colors = [0xff2222, 0xffcc22, 0x22dd55];
+    colors.forEach((color, i) => {
+      const lamp = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 8),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2 }),
+      );
+      lamp.position.set(x, 4.3 - i * 0.4, z);
+      group.add(lamp);
+      lights.push(lamp);
+      neonMeshes.push(lamp);
+    });
+    signals.push({ lights, t: x + z });
+  }
+
+  const actors: Actor[] = [];
+  const peopleCount = quality.level === 'low' ? 10 : 18;
+  for (let i = 0; i < peopleCount; i++) {
+    const a = (i / peopleCount) * Math.PI * 2;
+    const root = makePerson(i % 2 ? 0x3a5a8a : 0x8a3a3a);
+    const x = Math.cos(a) * 48;
+    const z = Math.sin(a) * 48;
+    root.position.set(x, 0, z);
+    group.add(root);
+    actors.push({ root, x, z, yaw: a, speed: 1.1, flee: false, phase: i });
+  }
+
   addNaturalBounds(
     group,
     physics,
@@ -131,5 +216,16 @@ export function buildCity(
     wetRoadMeshes: [road],
     neonMeshes,
     minimapBounds: worldMinimap(),
+    update: (dt, car, time) => {
+      updateActors(actors, dt, car, time);
+      for (const signal of signals) {
+        signal.t += dt;
+        const phase = Math.floor(signal.t / 3) % 3;
+        signal.lights.forEach((lamp, i) => {
+          const mat = lamp.material as THREE.MeshStandardMaterial;
+          mat.emissiveIntensity = i === phase ? 3.4 : 0.15;
+        });
+      }
+    },
   };
 }

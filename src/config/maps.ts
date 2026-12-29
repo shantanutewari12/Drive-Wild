@@ -92,7 +92,7 @@ export const MAPS: Record<MapId, MapConfig> = {
     sky: 0x020208,
     fogColor: 0x020208,
     fogDensity: 0.0,
-    ambient: 0.12,
+    ambient: 0.28,
     sunColor: 0xfff6e8,
     sunIntensity: 2.6,
     grade: { lift: [0.0, 0.0, 0.02], gamma: [1.0, 1.0, 1.05], gain: [1.05, 1.04, 1.1], saturation: 0.85 },

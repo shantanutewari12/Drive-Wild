@@ -13,6 +13,7 @@ export class Vehicle {
   nitro = 1;
   boosting = false;
   spawn: { x: number; y: number; z: number; yaw: number };
+  private gravityY: number;
   private flames: THREE.Mesh[] = [];
   private flameLight: THREE.PointLight | null = null;
 
@@ -21,10 +22,12 @@ export class Vehicle {
     stats: CarStats,
     visual: CarVisual,
     spawn: { x: number; y: number; z: number; yaw: number },
+    gravityY = -9.81,
   ) {
     this.stats = stats;
     this.visual = visual;
     this.spawn = spawn;
+    this.gravityY = gravityY;
 
     const hx = stats.width * 0.38;
     const hy = stats.height * 0.22;
@@ -34,7 +37,7 @@ export class Vehicle {
       .setRotation(yawQuat(spawn.yaw))
       .setCanSleep(false)
       .setLinearDamping(0.04)
-      .setAngularDamping(2.4)
+      .setAngularDamping(Math.abs(gravityY) < 4 ? 5.5 : 2.4)
       .setCcdEnabled(true);
     this.body = world.createRigidBody(desc);
     const density = stats.mass / (hx * 2 * hy * 2 * hz * 2);
@@ -89,7 +92,7 @@ export class Vehicle {
     return this.controller.currentVehicleSpeed();
   }
 
-  applyInput(input: DriveInput, dt: number): void {
+  applyInput(input: DriveInput, dt: number, gripScale = 1): void {
     const speed = this.speed();
     const wantsBoost = input.nitro && input.throttle > 0 && this.nitro > 0.02 && speed > -1;
     this.boosting = wantsBoost;
@@ -102,7 +105,8 @@ export class Vehicle {
     const grounded = [0, 1, 2, 3].filter((i) => this.controller.wheelIsInContact(i)).length;
     if (input.throttle > 0 && speed < max && grounded >= 2) {
       const curve = 1 - Math.pow(Math.max(0, speed) / max, 1.35);
-      engine = this.stats.engineForce * input.throttle * boost * Math.max(0.18, curve);
+      const moonScale = Math.abs(this.gravityY) < 4 ? 0.62 : 1;
+      engine = this.stats.engineForce * input.throttle * boost * Math.max(0.18, curve) * moonScale;
     } else if (input.brake > 0) {
       if (speed > 0.35) engine = 0;
       else engine = -this.stats.engineForce * 0.18 * input.brake;
@@ -123,11 +127,16 @@ export class Vehicle {
     this.controller.setWheelBrake(2, rearBrake);
     this.controller.setWheelBrake(3, rearBrake);
 
-    const slip = input.handbrake ? this.stats.grip * 0.32 : this.stats.grip;
+    const grip = this.stats.grip * gripScale;
+    const slip = input.handbrake ? grip * 0.32 : grip;
     this.controller.setWheelFrictionSlip(2, slip);
     this.controller.setWheelFrictionSlip(3, slip);
-    this.controller.setWheelFrictionSlip(0, this.stats.grip);
-    this.controller.setWheelFrictionSlip(1, this.stats.grip);
+    this.controller.setWheelFrictionSlip(0, grip);
+    this.controller.setWheelFrictionSlip(1, grip);
+    if (gripScale < 0.85) {
+      const v = this.body.linvel();
+      this.body.setLinvel({ x: v.x * (1 - (1 - gripScale) * 0.35 * dt), y: v.y, z: v.z * (1 - (1 - gripScale) * 0.35 * dt) }, true);
+    }
 
     this.applyStability(speed, dt);
     this.updateFlames();
@@ -207,6 +216,22 @@ export class Vehicle {
     if (contacts < 2) return;
     const yaw = this.body.angvel().y;
     this.body.addTorque({ x: 0, y: -yaw * this.stats.mass * 0.08, z: 0 }, true);
+    if (Math.abs(this.gravityY) < 4) {
+      const av = this.body.angvel();
+      this.body.setAngvel({ x: av.x * 0.55, y: av.y, z: av.z * 0.55 }, true);
+      const r = this.body.rotation();
+      const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      if (up.y < 0.98) {
+        const yawNow = this.yaw();
+        const blended = new THREE.Quaternion().slerpQuaternions(
+          q,
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawNow),
+          0.18,
+        );
+        this.body.setRotation({ x: blended.x, y: blended.y, z: blended.z, w: blended.w }, true);
+      }
+    }
     void speed;
     void dt;
   }

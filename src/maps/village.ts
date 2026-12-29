@@ -6,6 +6,7 @@ import type { BuiltMap } from './types';
 import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '../render/Textures';
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
+import { makeCow, makePerson, updateActors, type Actor } from '../world/Actors';
 
 export function buildVillage(
   _scene: THREE.Scene,
@@ -93,6 +94,51 @@ export function buildVillage(
   }
   group.add(crops);
 
+  const dirtMat = new THREE.MeshStandardMaterial({ map: makeMudTexture(), roughness: 0.92 });
+  for (const roadDef of [
+    { x: 0, z: 0, w: 8, d: 180 },
+    { x: 0, z: 0, w: 180, d: 8 },
+  ]) {
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(roadDef.w, roadDef.d), dirtMat);
+    path.rotation.x = -Math.PI / 2;
+    path.position.set(roadDef.x, 0.035, roadDef.z);
+    group.add(path);
+  }
+
+  const pondMat = new THREE.MeshPhysicalMaterial({ color: 0x3d6d78, roughness: 0.1, transparent: true, opacity: 0.8 });
+  const ponds = [
+    { x: 70, z: -40 },
+    { x: -64, z: 58 },
+  ];
+  for (const pond of ponds) {
+    const water = new THREE.Mesh(new THREE.CircleGeometry(7, 18), pondMat);
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(pond.x, 0.05, pond.z);
+    group.add(water);
+  }
+  const well2 = well.clone();
+  well2.position.set(48, 0.7, 36);
+  group.add(well2);
+  physics.addBox(48, 0.7, 36, 1.5, 0.7, 1.5);
+
+  const actors: Actor[] = [];
+  for (let i = 0; i < 8; i++) {
+    const root = makePerson(0x6a4a2a);
+    const x = 18 + (i % 4) * 6;
+    const z = 22 + Math.floor(i / 4) * 8;
+    root.position.set(x, 0, z);
+    group.add(root);
+    actors.push({ root, x, z, yaw: i, speed: 0.9, flee: false, phase: i });
+  }
+  for (let i = 0; i < 6; i++) {
+    const root = makeCow();
+    const x = -30 - i * 4;
+    const z = 40 + (i % 3) * 5;
+    root.position.set(x, 0, z);
+    group.add(root);
+    actors.push({ root, x, z, yaw: 0.4, speed: 0.45, flee: false, phase: i + 3 });
+  }
+
   addNaturalBounds(
     group,
     physics,
@@ -122,5 +168,11 @@ export function buildVillage(
     wetRoadMeshes: [dirt],
     neonMeshes: [],
     minimapBounds: worldMinimap(),
+    surfaceAt: (x, z) => {
+      if (ponds.some((p) => Math.hypot(x - p.x, z - p.z) < 7)) return { grip: 0.45, splash: 'water', kind: 'water' };
+      if (Math.abs(x) < 4 || Math.abs(z) < 4) return { grip: 0.82, splash: 'mud', kind: 'dirt' };
+      return { grip: 1, splash: 'none', kind: 'dirt' };
+    },
+    update: (dt, car, time) => updateActors(actors, dt, car, time),
   };
 }
