@@ -8,11 +8,15 @@ import { Input } from './Input';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Vehicle } from '../physics/Vehicle';
 import { createCarMesh } from '../vehicles/CarFactory';
+import { MAP_BUILDERS } from '../maps';
 import { buildTestTrack } from '../maps/testTrack';
 import type { BuiltMap } from '../maps/types';
 import { HUD } from '../ui/HUD';
 import { AudioEngine } from '../audio/AudioEngine';
 import { loadSave, writeSave, type SaveData } from '../storage/SaveData';
+import { PostFX } from '../render/PostFX';
+import { Weather } from '../render/Weather';
+import { addPlanarReflection } from '../render/Reflections';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -39,6 +43,9 @@ export class Game {
   private clock = new THREE.Clock();
   private acc = 0;
   private readonly step = 1 / 60;
+  private post: PostFX | null = null;
+  private weather: Weather;
+  private time = 0;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
@@ -57,6 +64,7 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = q.shadows;
     this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 600);
+    this.weather = new Weather(q);
     this.bindUi();
     this.fillGarage();
     window.addEventListener('resize', () => this.onResize());
@@ -159,8 +167,16 @@ export class Game {
     }
     this.scene.add(this.sun);
 
-    this.map = buildTestTrack(this.scene, this.physics, cfg, q);
+    const builder = MAP_BUILDERS[this.mapId] ?? buildTestTrack;
+    this.map = builder(this.scene, this.physics, cfg, q);
     this.scene.add(this.map.group);
+    if (this.map.wetRoadMeshes[0]) {
+      addPlanarReflection(this.map.group, 18, 10, this.map.spawn.x, 0.07, this.map.spawn.z, q, 0x778888);
+    }
+    this.weather.attach(this.scene, cfg.rain);
+    this.post?.dispose();
+    this.post = new PostFX(this.renderer, this.scene, this.camera, q);
+    this.post.applyMap(cfg, cfg.rain ? 0.4 : 0);
 
     const stats = CARS[this.save.carId];
     const paint = PAINTS.find((p) => p.id === this.save.paintId)?.color ?? PAINTS[0].color;
@@ -183,6 +199,9 @@ export class Game {
     }
     if (this.sun) this.scene.remove(this.sun);
     if (this.hemi) this.scene.remove(this.hemi);
+    this.weather.dispose(this.scene);
+    this.post?.dispose();
+    this.post = null;
     this.physics = null;
   }
 
@@ -203,6 +222,7 @@ export class Game {
 
   private frame(): void {
     const dt = Math.min(0.05, this.clock.getDelta());
+    this.time += dt;
     const drive = this.input.sample();
     if (this.input.pausePressed) this.setPaused(!this.paused);
     if (this.input.cameraPressed) this.camMode = ((this.camMode + 1) % 3) as CamMode;
@@ -222,14 +242,19 @@ export class Game {
       this.hud.setSpeed(kmh, drive.throttle);
       const modeLabel = this.mode === 'race' ? 'Race' : this.mode === 'trial' ? 'Time Trial' : 'Free Drive';
       this.hud.setInfo(`${BRANDING.cars[this.save.carId].name} · ${MAPS[this.mapId].name} · ${modeLabel}`);
-      this.audio.update(this.vehicle.speed(), drive.throttle, false, drive.handbrake, 0.02);
+      const cfg = MAPS[this.mapId];
+      this.weather.update(dt, this.vehicle.position(), cfg.rain);
+      if (this.map) this.weather.applyWet(this.map.wetRoadMeshes, cfg.rain ? this.weather.wetness : 0);
+      this.post?.applyMap(cfg, cfg.rain ? this.weather.wetness : 0);
+      this.audio.update(this.vehicle.speed(), drive.throttle, cfg.rain, drive.handbrake, cfg.night ? 0.015 : 0.025);
       this.drawMinimap();
     } else if (!this.running) {
       this.camera.position.set(18, 10, 18);
       this.camera.lookAt(0, 0, 0);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.post && this.running) this.post.render(this.renderer, this.scene, this.camera, this.time);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   private updateCamera(): void {
@@ -283,5 +308,6 @@ export class Game {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.post?.setSize(window.innerWidth, window.innerHeight);
   }
 }
