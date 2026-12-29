@@ -19,6 +19,8 @@ import { Weather } from '../render/Weather';
 import { addPlanarReflection } from '../render/Reflections';
 import { AIDriver } from '../ai/AIDriver';
 import { formatTime, RaceState } from '../modes/RaceState';
+import { registerServiceWorker } from '../pwa/registerSW';
+import { bindTouchControls } from '../ui/TouchControls';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -72,13 +74,16 @@ export class Game {
     this.weather = new Weather(q);
     this.bindUi();
     this.fillGarage();
+    bindTouchControls(ui, this.input);
     window.addEventListener('resize', () => this.onResize());
   }
 
   async boot(): Promise<void> {
-    this.hud.setLoading(0.15, 'Starting physics…');
+    this.hud.setLoading(0.1, 'Starting physics…');
     await RAPIER.init();
-    this.hud.setLoading(1, 'Ready');
+    await registerServiceWorker((p, text) => this.hud.setLoading(p, text));
+    this.hud.setLoading(1, 'Ready to play offline');
+    await new Promise((r) => setTimeout(r, 700));
     this.hud.hideLoader();
     this.hud.showMenu(true);
     this.renderer.setAnimationLoop(() => this.frame());
