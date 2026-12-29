@@ -13,10 +13,12 @@ import { buildTestTrack } from '../maps/testTrack';
 import type { BuiltMap } from '../maps/types';
 import { HUD } from '../ui/HUD';
 import { AudioEngine } from '../audio/AudioEngine';
-import { loadSave, writeSave, type SaveData } from '../storage/SaveData';
+import { loadSave, saveBestLap, writeSave, type SaveData } from '../storage/SaveData';
 import { PostFX } from '../render/PostFX';
 import { Weather } from '../render/Weather';
 import { addPlanarReflection } from '../render/Reflections';
+import { AIDriver } from '../ai/AIDriver';
+import { formatTime, RaceState } from '../modes/RaceState';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -46,6 +48,9 @@ export class Game {
   private post: PostFX | null = null;
   private weather: Weather;
   private time = 0;
+  private ai: AIDriver[] = [];
+  private race: RaceState | null = null;
+  private aiRace: RaceState[] = [];
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
@@ -186,6 +191,32 @@ export class Game {
     this.vehicle.syncVisual();
     this.camera.position.copy(this.vehicle.position()).add(new THREE.Vector3(-8, 4, 0));
     this.camera.lookAt(this.vehicle.position());
+
+    this.ai = [];
+    this.aiRace = [];
+    this.race = this.mode === 'free' ? null : new RaceState(this.map.checkpoints, cfg.laps);
+    this.race?.start(performance.now());
+    if (this.mode === 'race') {
+      const ids = Object.keys(CARS) as CarId[];
+      for (let i = 0; i < 3; i++) {
+        const aiStats = CARS[ids[(ids.indexOf(this.save.carId) + i + 1) % ids.length]];
+        const aiPaint = PAINTS[(i + 2) % PAINTS.length].color;
+        const aiVisual = createCarMesh(aiStats, aiPaint);
+        this.scene.add(aiVisual.root);
+        const spawn = {
+          x: this.map.spawn.x - 4,
+          y: this.map.spawn.y,
+          z: this.map.spawn.z - 6 - i * 6,
+          yaw: this.map.spawn.yaw,
+        };
+        const aiCar = new Vehicle(this.physics.world, aiStats, aiVisual, spawn);
+        aiCar.syncVisual();
+        this.ai.push(new AIDriver(aiCar, this.map.racingLine, 0.78 + i * 0.06));
+        const rs = new RaceState(this.map.checkpoints, cfg.laps);
+        rs.start(performance.now());
+        this.aiRace.push(rs);
+      }
+    }
   }
 
   private clearWorld(): void {
@@ -193,6 +224,10 @@ export class Game {
       this.scene.remove(this.vehicle.visual.root);
       this.vehicle = null;
     }
+    for (const driver of this.ai) this.scene.remove(driver.vehicle.visual.root);
+    this.ai = [];
+    this.aiRace = [];
+    this.race = null;
     if (this.map) {
       this.scene.remove(this.map.group);
       this.map = null;
@@ -233,15 +268,29 @@ export class Game {
       while (this.acc >= this.step) {
         this.vehicle.applyInput(drive, this.step);
         this.vehicle.updateController(this.step);
+        for (const driver of this.ai) {
+          driver.vehicle.applyInput(driver.think(), this.step);
+          driver.vehicle.updateController(this.step);
+        }
         this.physics.step();
         this.acc -= this.step;
       }
       this.vehicle.syncVisual();
+      for (const driver of this.ai) driver.vehicle.syncVisual();
       this.updateCamera();
       const kmh = this.vehicle.speed() * 3.6;
       this.hud.setSpeed(kmh, drive.throttle);
-      const modeLabel = this.mode === 'race' ? 'Race' : this.mode === 'trial' ? 'Time Trial' : 'Free Drive';
-      this.hud.setInfo(`${BRANDING.cars[this.save.carId].name} · ${MAPS[this.mapId].name} · ${modeLabel}`);
+      const now = performance.now();
+      if (this.race && this.vehicle) {
+        const before = this.race.bestLap;
+        this.race.update(this.vehicle.position(), now);
+        if (this.mode === 'trial' && this.race.bestLap > 0 && this.race.bestLap !== before) {
+          saveBestLap(this.mapId, this.race.bestLap);
+          this.save = loadSave();
+        }
+        this.aiRace.forEach((rs, i) => rs.update(this.ai[i].vehicle.position(), now));
+      }
+      this.hud.setInfo(this.raceHud());
       const cfg = MAPS[this.mapId];
       this.weather.update(dt, this.vehicle.position(), cfg.rain);
       if (this.map) this.weather.applyWet(this.map.wetRoadMeshes, cfg.rain ? this.weather.wetness : 0);
@@ -302,6 +351,31 @@ export class Game {
     ctx.beginPath();
     ctx.arc(x, y, 4, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = '#7ec8ff';
+    for (const driver of this.ai) {
+      const ap = driver.vehicle.position();
+      const ax = ((ap.x - b.minX) / (b.maxX - b.minX)) * w;
+      const ay = ((ap.z - b.minZ) / (b.maxZ - b.minZ)) * h;
+      ctx.beginPath();
+      ctx.arc(ax, ay, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private raceHud(): string {
+    const modeLabel = this.mode === 'race' ? 'Race' : this.mode === 'trial' ? 'Time Trial' : 'Free Drive';
+    const base = `${BRANDING.cars[this.save.carId].name} · ${MAPS[this.mapId].name} · ${modeLabel}`;
+    if (!this.race || !this.vehicle) return base;
+    const now = performance.now();
+    let pos = 1;
+    if (this.mode === 'race') {
+      const mine = this.race.progress(this.vehicle.position());
+      pos = 1 + this.aiRace.filter((rs, i) => rs.progress(this.ai[i].vehicle.position()) > mine).length;
+    }
+    const best = this.save.bestLaps[this.mapId];
+    const bestText = best ? ` · Best ${formatTime(best)}` : '';
+    const done = this.race.finished ? ' · Finished' : '';
+    return `${base} · Lap ${Math.min(this.race.lap, this.race.lapsNeeded)}/${this.race.lapsNeeded} · P${pos} · ${formatTime(this.race.elapsed(now))}${bestText}${done}`;
   }
 
   private onResize(): void {
