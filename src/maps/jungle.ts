@@ -5,8 +5,9 @@ import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { assets, cloneModel } from '../assets/AssetLibrary';
 import { addPlanarReflection } from '../render/Reflections';
+import { WORLD_HALF, WORLD_SIZE, addSafetyWalls, edgeRise, worldMinimap } from './bounds';
 
-const SIZE = 220;
+const SIZE = WORLD_SIZE;
 const ROAD_HALF = 5.4;
 
 interface TrackSample {
@@ -92,9 +93,9 @@ export function jungleHeight(samples: TrackSample[], x: number, z: number): numb
   const near = nearestTrack(samples, x, z);
   const roadY = near.sample.y + near.side * Math.tan(near.sample.bank);
   const hills = hillHeight(x, z) + 0.4;
-  if (near.dist < ROAD_HALF + 1.2) return roadY;
+  if (near.dist < ROAD_HALF + 1.2) return roadY + edgeRise(x, z, 22);
   const blend = THREE.MathUtils.smoothstep(near.dist, ROAD_HALF + 1.2, ROAD_HALF + 10);
-  return THREE.MathUtils.lerp(roadY, hills, blend);
+  return THREE.MathUtils.lerp(roadY, hills, blend) + edgeRise(x, z, 22);
 }
 
 function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
@@ -109,9 +110,9 @@ function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: 
   }
   geo.computeVertexNormals();
   const forest = assets.forest!;
-  forest.map.repeat.set(28, 28);
-  forest.normalMap.repeat.set(28, 28);
-  forest.roughnessMap.repeat.set(28, 28);
+  forest.map.repeat.set(56, 56);
+  forest.normalMap.repeat.set(56, 56);
+  forest.roughnessMap.repeat.set(56, 56);
   const mat = new THREE.MeshStandardMaterial({
     map: forest.map,
     normalMap: forest.normalMap,
@@ -275,18 +276,19 @@ export function buildJungle(
   const grassNames = ['Grass', 'Grass_2', 'Flowers'];
   const rockNames = ['Rock_1', 'Rock_3', 'Rock_5', 'Rock_Moss_2', 'Rock_Moss_4', 'TreeStump_Moss', 'WoodLog_Moss'];
 
-  const treeCount = quality.level === 'low' ? 90 : quality.level === 'medium' ? 150 : 210;
-  const bushCount = quality.level === 'low' ? 70 : 130;
+  const treeCount = quality.level === 'low' ? 180 : quality.level === 'medium' ? 320 : 460;
+  const bushCount = quality.level === 'low' ? 90 : 170;
   const grassCount = quality.level === 'low' ? 160 : quality.level === 'medium' ? 280 : 420;
-  const rockCount = quality.level === 'low' ? 28 : 48;
+  const rockCount = quality.level === 'low' ? 48 : 90;
 
   const scatter = (count: number, minR: number, maxR: number, scaleJitter: number) => {
     const spots: { x: number; y: number; z: number; rot: number; scale: number }[] = [];
     let guard = 0;
-    while (spots.length < count && guard < count * 12) {
+    while (spots.length < count && guard < count * 16) {
       guard++;
-      const x = (rand() - 0.5) * (SIZE - 16);
-      const z = (rand() - 0.5) * (SIZE - 16);
+      const x = (rand() - 0.5) * (SIZE - 28);
+      const z = (rand() - 0.5) * (SIZE - 28);
+      if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 10) continue;
       const near = nearestTrack(samples, x, z);
       if (near.dist < minR || near.dist > maxR) continue;
       spots.push({
@@ -300,14 +302,14 @@ export function buildJungle(
     return spots;
   };
 
-  const treeSpots = scatter(treeCount, ROAD_HALF + 3.2, 78, 0.45);
+  const treeSpots = scatter(treeCount, ROAD_HALF + 3.2, WORLD_HALF * 2, 0.45);
   treeNames.forEach((name, i) => {
     const spots = treeSpots.filter((_, idx) => idx % treeNames.length === i);
     if (!spots.length) return;
     group.add(instancePrototype(preparePrototype(name, 9.5), spots, quality.shadows));
   });
   bushNames.forEach((name, i) => {
-    const spots = scatter(Math.ceil(bushCount / bushNames.length), ROAD_HALF + 1.6, 22, 0.5).filter((_, idx) => idx % 1 === 0);
+    const spots = scatter(Math.ceil(bushCount / bushNames.length), ROAD_HALF + 1.6, WORLD_HALF * 2, 0.5).filter((_, idx) => idx % 1 === 0);
     void i;
     group.add(instancePrototype(preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8), spots, quality.shadows));
   });
@@ -316,16 +318,18 @@ export function buildJungle(
     group.add(instancePrototype(preparePrototype(name, name === 'Flowers' ? 0.55 : 0.7), spots, false));
   });
   rockNames.forEach((name, i) => {
-    const spots = scatter(Math.ceil(rockCount / rockNames.length), ROAD_HALF + 2.2, 36, 0.7);
+    const spots = scatter(Math.ceil(rockCount / rockNames.length), ROAD_HALF + 2.2, WORLD_HALF * 2, 0.7);
     void i;
     const h = name.startsWith('Wood') || name.startsWith('Tree') ? 0.7 : 1.3;
     group.add(instancePrototype(preparePrototype(name, h), spots, quality.shadows));
   });
 
-  for (let i = 0; i < treeSpots.length; i += 4) {
+  for (let i = 0; i < treeSpots.length; i += 3) {
     const s = treeSpots[i];
     physics.addBox(s.x, s.y + 1.6, s.z, 0.35, 1.6, 0.35, 0.5);
   }
+
+  addSafetyWalls(physics);
 
   const placeBuilding = (name: string, x: number, z: number, height: number, rot: number) => {
     const obj = preparePrototype(name, height);
@@ -352,6 +356,6 @@ export function buildJungle(
     waterMeshes,
     wetRoadMeshes: [road],
     neonMeshes: [],
-    minimapBounds: { minX: -60, maxX: 60, minZ: -60, maxZ: 60 },
+    minimapBounds: worldMinimap(),
   };
 }

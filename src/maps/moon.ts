@@ -4,6 +4,7 @@ import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoughness } from '../render/Textures';
+import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 
 export function buildMoon(
   scene: THREE.Scene,
@@ -12,12 +13,12 @@ export function buildMoon(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(200, 0.5, 200, -0.5);
+  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
 
   const dust = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400, 32, 32),
+    new THREE.PlaneGeometry(WORLD_SIZE + 32, WORLD_SIZE + 32, 32, 32),
     new THREE.MeshStandardMaterial({
-      map: makeAlbedo('#8d8a84', 256, 16, 16),
+      map: makeAlbedo('#8d8a84', 256, 16, 28),
       roughnessMap: makeRoughness(0.95, 14),
       normalMap: makeNormalFromNoise(128, 18),
       roughness: 0.96,
@@ -29,10 +30,11 @@ export function buildMoon(
   group.add(dust);
 
   const craterMat = new THREE.MeshStandardMaterial({ color: 0x6e6b66, roughness: 0.95, metalness: 0.03 });
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    const r = 18 + (i % 5) * 8;
-    const crater = new THREE.Mesh(new THREE.TorusGeometry(3 + (i % 3), 0.7, 6, 16), craterMat);
+  const craterCount = quality.level === 'low' ? 22 : 36;
+  for (let i = 0; i < craterCount; i++) {
+    const a = (i / craterCount) * Math.PI * 2;
+    const r = 18 + (i % 7) * 26;
+    const crater = new THREE.Mesh(new THREE.TorusGeometry(3 + (i % 4), 0.7, 6, 16), craterMat);
     crater.rotation.x = Math.PI / 2;
     crater.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r);
     group.add(crater);
@@ -45,14 +47,14 @@ export function buildMoon(
     metalness: 0.08,
     map: makeAlbedo('#7a7772', 64, 12, 1),
   });
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, quality.level === 'low' ? 40 : 80);
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, quality.level === 'low' ? 80 : 160);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < rocks.count; i++) {
-    const x = (Math.random() - 0.5) * 160;
-    const z = (Math.random() - 0.5) * 160;
+    const x = ((i * 47) % 420) - 210;
+    const z = ((i * 89) % 420) - 210;
     dummy.position.set(x, 0.4, z);
-    dummy.rotation.set(Math.random(), Math.random(), Math.random());
-    dummy.scale.setScalar(0.5 + Math.random());
+    dummy.rotation.set(i * 0.3, i * 0.17, i * 0.11);
+    dummy.scale.setScalar(0.5 + (i % 5) * 0.22);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
   }
@@ -79,6 +81,17 @@ export function buildMoon(
   track.position.y = 0.03;
   group.add(track);
 
+  addNaturalBounds(
+    group,
+    physics,
+    new THREE.MeshStandardMaterial({
+      map: makeAlbedo('#7d7a74', 128, 14, 6),
+      roughness: 0.96,
+      metalness: 0.03,
+    }),
+    20,
+  );
+
   const racingLine: THREE.Vector3[] = [];
   const checkpoints: THREE.Vector3[] = [];
   for (let i = 0; i < 16; i++) {
@@ -96,6 +109,6 @@ export function buildMoon(
     waterMeshes: [],
     wetRoadMeshes: [],
     neonMeshes: [],
-    minimapBounds: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 },
+    minimapBounds: worldMinimap(),
   };
 }

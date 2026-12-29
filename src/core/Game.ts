@@ -76,7 +76,7 @@ export class Game {
     this.renderer.toneMappingExposure = 0.78;
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 600);
+    this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1100);
     this.weather = new Weather(q);
     this.bindUi();
     this.fillGarage();
@@ -161,9 +161,12 @@ export class Game {
     this.mode = mode;
     this.mapId = mapId;
     this.qualityLevel = this.save.quality === 'auto' ? detectQuality() : this.save.quality;
+    this.stuckTime = 0;
+    this.camMode = 0;
     this.buildWorld();
     this.hud.showMenu(false);
     this.hud.showHud(true);
+    this.hud.showReset(false);
     this.running = true;
     this.paused = false;
     this.clock.start();

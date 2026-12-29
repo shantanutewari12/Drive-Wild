@@ -5,6 +5,7 @@ import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '../render/Textures';
 import { addPlanarReflection } from '../render/Reflections';
+import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 
 export function buildVillage(
   _scene: THREE.Scene,
@@ -13,12 +14,12 @@ export function buildVillage(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(200, 0.5, 200, -0.5);
+  physics.addGround(WORLD_HALF + 16, 0.5, WORLD_HALF + 16, -0.5);
 
   const field = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400),
+    new THREE.PlaneGeometry(WORLD_SIZE + 32, WORLD_SIZE + 32),
     new THREE.MeshStandardMaterial({
-      map: makeAlbedo('#7a8a3a', 256, 18, 18),
+      map: makeAlbedo('#7a8a3a', 256, 18, 28),
       roughnessMap: makeRoughness(0.92, 16),
       roughness: 0.94,
       metalness: 0.02,
@@ -44,10 +45,13 @@ export function buildVillage(
 
   const hutMat = new THREE.MeshStandardMaterial({ color: 0xb08958, roughness: 0.85, metalness: 0.04 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x6a3a22, roughness: 0.8 });
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + 0.2;
-    const x = Math.cos(a) * 52;
-    const z = Math.sin(a) * 52;
+  const hutCount = quality.level === 'low' ? 18 : 28;
+  for (let i = 0; i < hutCount; i++) {
+    const a = (i / hutCount) * Math.PI * 2 + 0.2;
+    const r = 52 + (i % 4) * 38;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r * 0.92;
+    if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 30) continue;
     const hut = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 4.5), hutMat);
     hut.position.set(x, 1.6, z);
     hut.castShadow = quality.shadows;
@@ -76,14 +80,29 @@ export function buildVillage(
 
   const cropGeo = new THREE.BoxGeometry(0.3, 0.8, 0.3);
   const cropMat = new THREE.MeshStandardMaterial({ color: 0xc2b14a, roughness: 0.9 });
-  const crops = new THREE.InstancedMesh(cropGeo, cropMat, quality.level === 'low' ? 80 : 160);
+  const cropCount = quality.level === 'low' ? 180 : 360;
+  const crops = new THREE.InstancedMesh(cropGeo, cropMat, cropCount);
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < crops.count; i++) {
-    dummy.position.set(-70 + (i % 20) * 1.4, 0.4, 48 + Math.floor(i / 20) * 1.4);
+  for (let i = 0; i < cropCount; i++) {
+    const patch = i % 6;
+    const ox = -150 + (patch % 3) * 120;
+    const oz = -140 + Math.floor(patch / 3) * 150;
+    dummy.position.set(ox + (i % 20) * 1.4, 0.4, oz + Math.floor((i % 80) / 20) * 1.4);
     dummy.updateMatrix();
     crops.setMatrixAt(i, dummy.matrix);
   }
   group.add(crops);
+
+  addNaturalBounds(
+    group,
+    physics,
+    new THREE.MeshStandardMaterial({
+      map: makeAlbedo('#5d6b32', 128, 16, 8),
+      roughness: 0.94,
+      metalness: 0.02,
+    }),
+    18,
+  );
 
   const racingLine: THREE.Vector3[] = [];
   const checkpoints: THREE.Vector3[] = [];
@@ -102,6 +121,6 @@ export function buildVillage(
     waterMeshes: [water],
     wetRoadMeshes: [dirt],
     neonMeshes: [],
-    minimapBounds: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 },
+    minimapBounds: worldMinimap(),
   };
 }
