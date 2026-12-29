@@ -5,62 +5,65 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import type { CarId } from '../config/branding';
 
+const BASE = import.meta.env.BASE_URL;
+const asset = (path: string) => `${BASE}${path}`;
+
 export const CAR_MODELS: Record<CarId, { high: string; low: string }> = {
-  tharRoxx: { high: './assets/cars/offroad-4x4-lod0.glb', low: './assets/cars/offroad-4x4-lod1.glb' },
-  thar3: { high: './assets/cars/hatchback-lod0.glb', low: './assets/cars/hatchback-lod1.glb' },
-  scorpioN: { high: './assets/cars/military-lod0.glb', low: './assets/cars/military-lod1.glb' },
-  xuv700: { high: './assets/cars/suv-lod0.glb', low: './assets/cars/suv-lod1.glb' },
-  bolero: { high: './assets/cars/pickup-lod0.glb', low: './assets/cars/pickup-lod1.glb' },
+  tharRoxx: { high: asset('assets/cars/offroad-4x4-lod0.glb'), low: asset('assets/cars/offroad-4x4-lod1.glb') },
+  thar3: { high: asset('assets/cars/hatchback-lod0.glb'), low: asset('assets/cars/hatchback-lod1.glb') },
+  scorpioN: { high: asset('assets/cars/military-lod0.glb'), low: asset('assets/cars/military-lod1.glb') },
+  xuv700: { high: asset('assets/cars/suv-lod0.glb'), low: asset('assets/cars/suv-lod1.glb') },
+  bolero: { high: asset('assets/cars/pickup-lod0.glb'), low: asset('assets/cars/pickup-lod1.glb') },
 };
 
 export const JUNGLE_ASSETS = [
-  './assets/cars/offroad-4x4-lod0.glb',
-  './assets/cars/offroad-4x4-lod1.glb',
-  './assets/cars/hatchback-lod0.glb',
-  './assets/cars/hatchback-lod1.glb',
-  './assets/cars/military-lod0.glb',
-  './assets/cars/military-lod1.glb',
-  './assets/cars/suv-lod0.glb',
-  './assets/cars/suv-lod1.glb',
-  './assets/cars/pickup-lod0.glb',
-  './assets/cars/pickup-lod1.glb',
-  './assets/hdri/rainforest_trail_1k.hdr',
-  './assets/textures/mud_diff.jpg',
-  './assets/textures/mud_nor.jpg',
-  './assets/textures/mud_rough.jpg',
-  './assets/textures/forest_diff.jpg',
-  './assets/textures/forest_nor.jpg',
-  './assets/textures/forest_rough.jpg',
-  './assets/nature/CommonTree_1.glb',
-  './assets/nature/CommonTree_2.glb',
-  './assets/nature/CommonTree_3.glb',
-  './assets/nature/CommonTree_5.glb',
-  './assets/nature/PineTree_1.glb',
-  './assets/nature/PineTree_3.glb',
-  './assets/nature/Willow_2.glb',
-  './assets/nature/BirchTree_2.glb',
-  './assets/nature/Bush_1.glb',
-  './assets/nature/Bush_2.glb',
-  './assets/nature/BushBerries_1.glb',
-  './assets/nature/Grass.glb',
-  './assets/nature/Grass_2.glb',
-  './assets/nature/Plant_1.glb',
-  './assets/nature/Plant_3.glb',
-  './assets/nature/Flowers.glb',
-  './assets/nature/Rock_1.glb',
-  './assets/nature/Rock_3.glb',
-  './assets/nature/Rock_5.glb',
-  './assets/nature/Rock_Moss_2.glb',
-  './assets/nature/Rock_Moss_4.glb',
-  './assets/nature/TreeStump_Moss.glb',
-  './assets/nature/WoodLog_Moss.glb',
-  './assets/buildings/Tent.glb',
-  './assets/buildings/House_3.glb',
-  './assets/buildings/Fence.glb',
-  './assets/buildings/Bonfire.glb',
-  './basis/basis_transcoder.js',
-  './basis/basis_transcoder.wasm',
-] as const;
+  'assets/cars/offroad-4x4-lod0.glb',
+  'assets/cars/offroad-4x4-lod1.glb',
+  'assets/cars/hatchback-lod0.glb',
+  'assets/cars/hatchback-lod1.glb',
+  'assets/cars/military-lod0.glb',
+  'assets/cars/military-lod1.glb',
+  'assets/cars/suv-lod0.glb',
+  'assets/cars/suv-lod1.glb',
+  'assets/cars/pickup-lod0.glb',
+  'assets/cars/pickup-lod1.glb',
+  'assets/hdri/rainforest_trail_1k.hdr',
+  'assets/textures/mud_diff.jpg',
+  'assets/textures/mud_nor.jpg',
+  'assets/textures/mud_rough.jpg',
+  'assets/textures/forest_diff.jpg',
+  'assets/textures/forest_nor.jpg',
+  'assets/textures/forest_rough.jpg',
+  'assets/nature/CommonTree_1.glb',
+  'assets/nature/CommonTree_2.glb',
+  'assets/nature/CommonTree_3.glb',
+  'assets/nature/CommonTree_5.glb',
+  'assets/nature/PineTree_1.glb',
+  'assets/nature/PineTree_3.glb',
+  'assets/nature/Willow_2.glb',
+  'assets/nature/BirchTree_2.glb',
+  'assets/nature/Bush_1.glb',
+  'assets/nature/Bush_2.glb',
+  'assets/nature/BushBerries_1.glb',
+  'assets/nature/Grass.glb',
+  'assets/nature/Grass_2.glb',
+  'assets/nature/Plant_1.glb',
+  'assets/nature/Plant_3.glb',
+  'assets/nature/Flowers.glb',
+  'assets/nature/Rock_1.glb',
+  'assets/nature/Rock_3.glb',
+  'assets/nature/Rock_5.glb',
+  'assets/nature/Rock_Moss_2.glb',
+  'assets/nature/Rock_Moss_4.glb',
+  'assets/nature/TreeStump_Moss.glb',
+  'assets/nature/WoodLog_Moss.glb',
+  'assets/buildings/Tent.glb',
+  'assets/buildings/House_3.glb',
+  'assets/buildings/Fence.glb',
+  'assets/buildings/Bonfire.glb',
+  'basis/basis_transcoder.js',
+  'basis/basis_transcoder.wasm',
+].map(asset);
 
 export interface PbrSet {
   map: THREE.Texture;
@@ -78,7 +81,7 @@ class AssetLibrary {
 
   async load(renderer: THREE.WebGLRenderer, onProgress: (p: number, text: string) => void): Promise<void> {
     if (this.ready) return;
-    const ktx2 = new KTX2Loader().setTranscoderPath('./basis/').detectSupport(renderer);
+    const ktx2 = new KTX2Loader().setTranscoderPath(`${BASE}basis/`).detectSupport(renderer);
     const gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
     const tex = new THREE.TextureLoader();
     const rgbe = new RGBELoader();
@@ -110,19 +113,19 @@ class AssetLibrary {
         low: await loadGltf(paths.low),
       });
     }
-    this.hdri = await rgbe.loadAsync('./assets/hdri/rainforest_trail_1k.hdr');
+    this.hdri = await rgbe.loadAsync(asset('assets/hdri/rainforest_trail_1k.hdr'));
     this.hdri.mapping = THREE.EquirectangularReflectionMapping;
     tick('Loaded rainforest sky');
 
     this.mud = {
-      map: await loadTex('./assets/textures/mud_diff.jpg', true),
-      normalMap: await loadTex('./assets/textures/mud_nor.jpg', false),
-      roughnessMap: await loadTex('./assets/textures/mud_rough.jpg', false),
+      map: await loadTex(asset('assets/textures/mud_diff.jpg'), true),
+      normalMap: await loadTex(asset('assets/textures/mud_nor.jpg'), false),
+      roughnessMap: await loadTex(asset('assets/textures/mud_rough.jpg'), false),
     };
     this.forest = {
-      map: await loadTex('./assets/textures/forest_diff.jpg', true),
-      normalMap: await loadTex('./assets/textures/forest_nor.jpg', false),
-      roughnessMap: await loadTex('./assets/textures/forest_rough.jpg', false),
+      map: await loadTex(asset('assets/textures/forest_diff.jpg'), true),
+      normalMap: await loadTex(asset('assets/textures/forest_nor.jpg'), false),
+      roughnessMap: await loadTex(asset('assets/textures/forest_rough.jpg'), false),
     };
 
     const modelUrls = JUNGLE_ASSETS.filter((url) => url.includes('/nature/') || url.includes('/buildings/'));

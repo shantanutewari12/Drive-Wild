@@ -1,10 +1,8 @@
-const CACHE = 'drive-wild-v2';
+const CACHE = 'drive-wild-v4';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './sw.js'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
 });
 
 self.addEventListener('activate', (event) => {
@@ -18,21 +16,20 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  const navigate = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/sw.js');
   event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match('./index.html'));
+    (navigate ? fetch(req).catch(() => caches.match(req)) : caches.match(req).then((hit) => hit || fetch(req))).then((res) => {
+      if (res && res.ok && req.method === 'GET') {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(req, copy));
+      }
+      return res || caches.match('./index.html');
     }),
   );
 });
 
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
   if (event.data?.type === 'CACHE_URLS') {
     const urls = event.data.urls || [];
     event.waitUntil(

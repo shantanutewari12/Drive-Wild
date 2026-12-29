@@ -92,6 +92,7 @@ export class HUD {
         <div class="bar"><div id="load-bar"></div></div>
         <p id="load-text">Starting…</p>
       </div>
+      <button id="btn-update" class="update-btn hidden" type="button">Update available</button>
       <div id="rotate" class="rotate hidden">Rotate to landscape for the best drive</div>
     `;
     this.root = host;
