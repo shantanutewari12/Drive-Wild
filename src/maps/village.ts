@@ -7,6 +7,7 @@ import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 import { makeCow, makePerson, updateActors, type Actor } from '../world/Actors';
+import { ChunkStreamer, streamRadius } from '../world/Chunks';
 
 export function buildVillage(
   _scene: THREE.Scene,
@@ -46,6 +47,7 @@ export function buildVillage(
 
   const hutMat = new THREE.MeshStandardMaterial({ color: 0xb08958, roughness: 0.85, metalness: 0.04 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x6a3a22, roughness: 0.8 });
+  const stream = new ChunkStreamer(streamRadius(quality.level));
   const hutCount = quality.level === 'low' ? 18 : 28;
   for (let i = 0; i < hutCount; i++) {
     const a = (i / hutCount) * Math.PI * 2 + 0.2;
@@ -60,6 +62,8 @@ export function buildVillage(
     roof.position.set(x, 4.2, z);
     roof.rotation.y = Math.PI / 4;
     group.add(hut, roof);
+    stream.add(x, z, hut);
+    stream.add(x, z, roof);
     physics.addBox(x, 1.6, z, 2.5, 1.6, 2.25);
   }
 
@@ -82,17 +86,19 @@ export function buildVillage(
   const cropGeo = new THREE.BoxGeometry(0.3, 0.8, 0.3);
   const cropMat = new THREE.MeshStandardMaterial({ color: 0xc2b14a, roughness: 0.9 });
   const cropCount = quality.level === 'low' ? 180 : 360;
-  const crops = new THREE.InstancedMesh(cropGeo, cropMat, cropCount);
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < cropCount; i++) {
-    const patch = i % 6;
+  for (let patch = 0; patch < 6; patch++) {
     const ox = -150 + (patch % 3) * 120;
     const oz = -140 + Math.floor(patch / 3) * 150;
-    dummy.position.set(ox + (i % 20) * 1.4, 0.4, oz + Math.floor((i % 80) / 20) * 1.4);
-    dummy.updateMatrix();
-    crops.setMatrixAt(i, dummy.matrix);
+    const crops = new THREE.InstancedMesh(cropGeo, cropMat, Math.ceil(cropCount / 6));
+    for (let i = 0; i < crops.count; i++) {
+      dummy.position.set(ox + (i % 20) * 1.4, 0.4, oz + Math.floor(i / 20) * 1.4);
+      dummy.updateMatrix();
+      crops.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(crops);
+    stream.add(ox, oz, crops);
   }
-  group.add(crops);
 
   const dirtMat = new THREE.MeshStandardMaterial({ map: makeMudTexture(), roughness: 0.92 });
   for (const roadDef of [
@@ -173,6 +179,10 @@ export function buildVillage(
       if (Math.abs(x) < 4 || Math.abs(z) < 4) return { grip: 0.82, splash: 'mud', kind: 'dirt' };
       return { grip: 1, splash: 'none', kind: 'dirt' };
     },
-    update: (dt, car, time) => updateActors(actors, dt, car, time),
+    stream,
+    update: (dt, car, time) => {
+      stream.update(car);
+      updateActors(actors, dt, car, time);
+    },
   };
 }

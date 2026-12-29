@@ -5,6 +5,7 @@ import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoughness } from '../render/Textures';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, edgeRise, worldMinimap } from './bounds';
+import { ChunkStreamer, cellKey, streamRadius } from '../world/Chunks';
 
 const CRATERS = [
   { x: 20, z: 10, r: 9 },
@@ -75,18 +76,31 @@ export function buildMoon(
     metalness: 0.08,
     map: makeAlbedo('#7a7772', 64, 12, 1),
   });
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, quality.level === 'low' ? 80 : 160);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < rocks.count; i++) {
+  const stream = new ChunkStreamer(streamRadius(quality.level === 'low' ? 'medium' : quality.level));
+  const rockCount = quality.level === 'low' ? 80 : 160;
+  const rockBuckets = new Map<string, { x: number; z: number; i: number }[]>();
+  for (let i = 0; i < rockCount; i++) {
     const x = ((i * 47) % 420) - 210;
     const z = ((i * 89) % 420) - 210;
-    dummy.position.set(x, moonHeight(x, z) + 0.4, z);
-    dummy.rotation.set(i * 0.3, i * 0.17, i * 0.11);
-    dummy.scale.setScalar(0.5 + (i % 5) * 0.22);
-    dummy.updateMatrix();
-    rocks.setMatrixAt(i, dummy.matrix);
+    const key = cellKey(x, z);
+    const list = rockBuckets.get(key) ?? [];
+    list.push({ x, z, i });
+    rockBuckets.set(key, list);
   }
-  group.add(rocks);
+  const dummy = new THREE.Object3D();
+  for (const list of rockBuckets.values()) {
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, list.length);
+    list.forEach((rock, idx) => {
+      dummy.position.set(rock.x, moonHeight(rock.x, rock.z) + 0.4, rock.z);
+      dummy.rotation.set(rock.i * 0.3, rock.i * 0.17, rock.i * 0.11);
+      dummy.scale.setScalar(0.5 + (rock.i % 5) * 0.22);
+      dummy.updateMatrix();
+      rocks.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(rocks);
+    stream.add(list[0].x, list[0].z, rocks);
+  }
+  stream.update(new THREE.Vector3(34, 0, 0));
 
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(14, 28, 28),
@@ -139,5 +153,6 @@ export function buildMoon(
     neonMeshes: [],
     minimapBounds: worldMinimap(),
     surfaceAt: () => ({ grip: 0.88, splash: 'dust', kind: 'dust' }),
+    stream,
   };
 }

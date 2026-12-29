@@ -7,6 +7,7 @@ import { makeAlbedo, makeNormalFromNoise, makeRoadTexture, makeRoughness } from 
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 import { makePerson, updateActors, type Actor } from '../world/Actors';
+import { ChunkStreamer, streamRadius } from '../world/Chunks';
 
 export function buildCity(
   _scene: THREE.Scene,
@@ -39,6 +40,7 @@ export function buildCity(
   group.add(road);
   addPlanarReflection(group, 20, 12, 39, 0.06, 0, quality, 0x334455);
 
+  const stream = new ChunkStreamer(streamRadius(quality.level));
   const buildingCount = quality.level === 'low' ? 70 : quality.level === 'medium' ? 110 : 150;
   const neonMeshes: THREE.Mesh[] = [];
   const neonColors = [0xff2bd6, 0x2bfff2, 0xffee55, 0x7a5cff];
@@ -64,6 +66,7 @@ export function buildCity(
       b.position.set(x, h / 2, z);
       b.castShadow = quality.shadows;
       group.add(b);
+      stream.add(x, z, b);
       physics.addBox(x, h / 2, z, w / 2, h / 2, w / 2);
 
       const neon = new THREE.Mesh(
@@ -76,6 +79,7 @@ export function buildCity(
       );
       neon.position.set(x, h * 0.7, z + w / 2 + 0.12);
       group.add(neon);
+      stream.add(x, z, neon);
       neonMeshes.push(neon);
       placed++;
     }
@@ -216,7 +220,9 @@ export function buildCity(
     wetRoadMeshes: [road],
     neonMeshes,
     minimapBounds: worldMinimap(),
+    stream,
     update: (dt, car, time) => {
+      stream.update(car);
       updateActors(actors, dt, car, time);
       for (const signal of signals) {
         signal.t += dt;

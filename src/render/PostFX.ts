@@ -172,6 +172,7 @@ export class PostFX {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     this.aoPass = new ShaderPass(AoShader);
+    this.aoPass.uniforms.cameraFar.value = camera.far;
     this.aoPass.uniforms.tDepth.value = this.depthTarget.depthTexture;
     this.aoPass.uniforms.samples.value = quality.aoSamples;
     this.aoPass.enabled = quality.ao;
@@ -180,6 +181,7 @@ export class PostFX {
     this.bloom.enabled = quality.bloom;
     this.composer.addPass(this.bloom);
     this.fogPass = new ShaderPass(FogShader);
+    this.fogPass.uniforms.cameraFar.value = camera.far;
     this.fogPass.uniforms.tDepth.value = this.depthTarget.depthTexture;
     this.fogPass.uniforms.steps.value = quality.fogSteps;
     this.fogPass.uniforms.enabled.value = quality.volumetricFog ? 1 : 0;

@@ -225,6 +225,7 @@ export class Game {
     this.scene.add(visual.root);
     this.vehicle = new Vehicle(this.physics.world, stats, visual, this.map.spawn, cfg.gravity);
     this.vehicle.syncVisual();
+    this.map.stream?.update(this.vehicle.position());
     this.camera.position.copy(this.vehicle.position()).add(new THREE.Vector3(-8, 4, 0));
     this.camera.lookAt(this.vehicle.position());
 
@@ -325,6 +326,7 @@ export class Game {
       this.vehicle.syncVisual();
       for (const driver of this.ai) driver.vehicle.syncVisual();
       const carPos = this.vehicle.position();
+      this.map?.stream?.update(carPos);
       this.map?.update?.(dt, carPos, this.time);
       const surface = this.map?.surfaceAt?.(carPos.x, carPos.z);
       if (surface && surface.splash !== 'none') this.splashes.burst(carPos, surface.splash, Math.abs(this.vehicle.speed()));

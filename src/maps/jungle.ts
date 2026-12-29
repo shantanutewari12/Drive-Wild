@@ -6,6 +6,7 @@ import type { BuiltMap } from './types';
 import { assets, cloneModel } from '../assets/AssetLibrary';
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addSafetyWalls, edgeRise, worldMinimap } from './bounds';
+import { ChunkStreamer, cellKey, streamRadius } from '../world/Chunks';
 
 const SIZE = WORLD_SIZE;
 const ROAD_HALF = 5.4;
@@ -335,16 +336,36 @@ export function buildJungle(
     return spots;
   };
 
+  const stream = new ChunkStreamer(streamRadius(quality.level));
+  const addStreamed = (
+    spots: { x: number; y: number; z: number; rot: number; scale: number }[],
+    proto: THREE.Object3D,
+    shadows: boolean,
+  ) => {
+    const buckets = new Map<string, typeof spots>();
+    for (const spot of spots) {
+      const key = cellKey(spot.x, spot.z);
+      const list = buckets.get(key) ?? [];
+      list.push(spot);
+      buckets.set(key, list);
+    }
+    for (const list of buckets.values()) {
+      const chunk = instancePrototype(proto, list, shadows);
+      group.add(chunk);
+      stream.add(list[0].x, list[0].z, chunk);
+    }
+  };
+
   const treeSpots = scatter(treeCount, ROAD_HALF + 3.2, WORLD_HALF * 2, 0.45);
   treeNames.forEach((name, i) => {
     const spots = treeSpots.filter((_, idx) => idx % treeNames.length === i);
     if (!spots.length) return;
-    group.add(instancePrototype(preparePrototype(name, 9.5), spots, quality.shadows));
+    addStreamed(spots, preparePrototype(name, 9.5), quality.shadows);
   });
   bushNames.forEach((name, i) => {
     const spots = scatter(Math.ceil(bushCount / bushNames.length), ROAD_HALF + 1.6, WORLD_HALF * 2, 0.5).filter((_, idx) => idx % 1 === 0);
     void i;
-    group.add(instancePrototype(preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8), spots, quality.shadows));
+    addStreamed(spots, preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8), quality.shadows);
   });
   grassNames.forEach((name) => {
     const spots = scatter(Math.ceil(grassCount / grassNames.length), ROAD_HALF + 0.8, 16, 0.6);
@@ -354,8 +375,9 @@ export function buildJungle(
     const spots = scatter(Math.ceil(rockCount / rockNames.length), ROAD_HALF + 2.2, WORLD_HALF * 2, 0.7);
     void i;
     const h = name.startsWith('Wood') || name.startsWith('Tree') ? 0.7 : 1.3;
-    group.add(instancePrototype(preparePrototype(name, h), spots, quality.shadows));
+    addStreamed(spots, preparePrototype(name, h), quality.shadows);
   });
+  stream.update(new THREE.Vector3(samples[0].x, 0, samples[0].z));
 
   for (let i = 0; i < treeSpots.length; i += 3) {
     const s = treeSpots[i];
@@ -454,5 +476,6 @@ export function buildJungle(
       if (inMud(x, z)) return { grip: 0.55, splash: 'mud', kind: 'mud' };
       return { grip: 1, splash: 'none', kind: 'dirt' };
     },
+    stream,
   };
 }
