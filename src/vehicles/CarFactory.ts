@@ -4,10 +4,17 @@ import { makeMetalTexture } from '../render/Textures';
 
 export interface CarVisual {
   root: THREE.Group;
-  wheels: THREE.Group[];
-  headlights: THREE.Mesh[];
-  taillights: THREE.Mesh[];
+  wheels: THREE.Object3D[];
+  headlights: THREE.Object3D[];
+  taillights: THREE.Object3D[];
   paintMats: THREE.MeshPhysicalMaterial[];
+  kind?: 'proc' | 'gltf';
+  wheelAnchors?: { x: number; y: number; z: number }[];
+  wheelRadius?: number;
+  steerNodes?: THREE.Object3D[];
+  spinNodes?: THREE.Object3D[];
+  steeringWheel?: THREE.Object3D | null;
+  wheelRestY?: number[];
 }
 
 function box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
@@ -22,10 +29,12 @@ export function createCarMesh(stats: CarStats, paint: number): CarVisual {
   const root = new THREE.Group();
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paint,
-    metalness: 0.55,
-    roughness: 0.32,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.18,
+    metalness: 0.25,
+    roughness: 0.42,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.25,
+    emissive: new THREE.Color(paint),
+    emissiveIntensity: 0.08,
   });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, metalness: 0.4, roughness: 0.55 });
   const metal = new THREE.MeshStandardMaterial({

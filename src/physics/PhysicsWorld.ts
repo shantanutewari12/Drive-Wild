@@ -13,6 +13,14 @@ export class PhysicsWorld {
     return this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setFriction(1.1), body);
   }
 
+  addTrimesh(vertices: Float32Array, indices: Uint32Array): RAPIER.Collider {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    return this.world.createCollider(
+      RAPIER.ColliderDesc.trimesh(vertices, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(1.15),
+      body,
+    );
+  }
+
   addBox(x: number, y: number, z: number, hx: number, hy: number, hz: number, friction = 0.8): RAPIER.Collider {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z));
     return this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setFriction(friction), body);

@@ -9,6 +9,8 @@ export async function registerServiceWorker(onProgress: (p: number, text: string
   onProgress(0.45, 'Downloading game files…');
 
   const urls = new Set<string>(['./', './index.html', './manifest.webmanifest', './favicon.svg', './sw.js']);
+  const { JUNGLE_ASSETS } = await import('../assets/AssetLibrary');
+  for (const asset of JUNGLE_ASSETS) urls.add(asset);
   document.querySelectorAll('script[src], link[href], img[src]').forEach((el) => {
     const src = (el as HTMLScriptElement).src || (el as HTMLLinkElement).href || (el as HTMLImageElement).src;
     if (src && src.startsWith(location.origin)) urls.add(src);

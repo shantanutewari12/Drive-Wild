@@ -1,6 +1,7 @@
 export class AudioEngine {
   private ctx: AudioContext | null = null;
-  private engine: OscillatorNode | null = null;
+  private low: OscillatorNode | null = null;
+  private mid: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
@@ -22,18 +23,43 @@ export class AudioEngine {
 
   private startEngine(): void {
     if (!this.ctx) return;
-    this.engine = this.ctx.createOscillator();
-    this.engine.type = 'sawtooth';
-    this.engine.frequency.value = 70;
+    this.low = this.ctx.createOscillator();
+    this.low.type = 'sine';
+    this.low.frequency.value = 42;
+    this.mid = this.ctx.createOscillator();
+    this.mid.type = 'triangle';
+    this.mid.frequency.value = 84;
+    const midGain = this.ctx.createGain();
+    midGain.gain.value = 0.22;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 600;
+    filter.frequency.value = 180;
+    filter.Q.value = 0.7;
     this.engineGain = this.ctx.createGain();
-    this.engineGain.gain.value = 0.0;
-    this.engine.connect(filter);
+    this.engineGain.gain.value = 0;
+    this.low.connect(filter);
+    this.mid.connect(midGain);
+    midGain.connect(filter);
     filter.connect(this.engineGain);
     this.engineGain.connect(this.ctx.destination);
-    this.engine.start();
+    this.low.start();
+    this.mid.start();
+  }
+
+  /** Cut every voice immediately. Used when leaving or pausing a drive. */
+  stop(): void {
+    this.muted = true;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const gain of [this.engineGain, this.rainGain, this.ambientGain, this.skidGain]) {
+      if (!gain) continue;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(0, t);
+    }
+  }
+
+  play(): void {
+    this.muted = false;
   }
 
   private startNoise(kind: 'rain' | 'ambient' | 'skid'): void {
@@ -71,9 +97,13 @@ export class AudioEngine {
       if (this.engineGain) this.engineGain.gain.value = 0;
       return;
     }
-    const rpm = 70 + Math.abs(speed) * 8 + throttle * 40;
-    if (this.engine) this.engine.frequency.setTargetAtTime(rpm, this.ctx.currentTime, 0.08);
-    if (this.engineGain) this.engineGain.gain.setTargetAtTime(0.03 + throttle * 0.05 + Math.min(0.04, Math.abs(speed) * 0.0015), this.ctx.currentTime, 0.1);
+    const idle = 38 + throttle * 18;
+    const revs = idle + Math.min(55, Math.abs(speed) * 1.6);
+    if (this.low) this.low.frequency.setTargetAtTime(revs, this.ctx.currentTime, 0.12);
+    if (this.mid) this.mid.frequency.setTargetAtTime(revs * 2, this.ctx.currentTime, 0.12);
+    if (this.engineGain) {
+      this.engineGain.gain.setTargetAtTime(0.045 + throttle * 0.05 + Math.min(0.04, Math.abs(speed) * 0.0012), this.ctx.currentTime, 0.08);
+    }
     if (this.rainGain) this.rainGain.gain.setTargetAtTime(raining ? 0.05 : 0, this.ctx.currentTime, 0.3);
     if (this.ambientGain) this.ambientGain.gain.setTargetAtTime(ambientLevel, this.ctx.currentTime, 0.3);
     if (this.skidGain) this.skidGain.gain.setTargetAtTime(skidding ? 0.06 : 0, this.ctx.currentTime, 0.05);

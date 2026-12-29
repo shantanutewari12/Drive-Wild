@@ -16,7 +16,10 @@ export class HUD {
       <div class="hud hidden" id="hud">
         <div class="topbar">
           <div id="race-info">Drive Wild</div>
-          <button id="btn-pause" type="button">Pause</button>
+          <div class="top-actions">
+            <button id="btn-pause" type="button">Pause</button>
+            <button id="btn-exit" type="button">Exit</button>
+          </div>
         </div>
         <canvas id="minimap" width="140" height="140"></canvas>
         <div class="speedo">
@@ -73,7 +76,7 @@ export class HUD {
       <div id="pause" class="panel hidden">
         <h2>Paused</h2>
         <button id="btn-resume" class="primary" type="button">Resume</button>
-        <button id="btn-menu" type="button">Main Menu</button>
+        <button id="btn-menu" type="button">Exit to menu</button>
         <button id="btn-cam" type="button">Switch Camera</button>
       </div>
       <div id="loader" class="panel">

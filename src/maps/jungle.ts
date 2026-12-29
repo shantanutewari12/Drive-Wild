@@ -3,8 +3,231 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
-import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '../render/Textures';
+import { assets, cloneModel } from '../assets/AssetLibrary';
 import { addPlanarReflection } from '../render/Reflections';
+
+const SIZE = 220;
+const ROAD_HALF = 5.4;
+
+interface TrackSample {
+  x: number;
+  z: number;
+  y: number;
+  tx: number;
+  tz: number;
+  bank: number;
+}
+
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function trackPoint(a: number): { x: number; z: number } {
+  const r = 40 + Math.sin(a * 2) * 7 + Math.sin(a * 3) * 3.5;
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r * 0.92 };
+}
+
+function hillHeight(x: number, z: number): number {
+  return (
+    Math.sin(x * 0.035) * 2.4 +
+    Math.cos(z * 0.028) * 2.1 +
+    Math.sin((x + z) * 0.018) * 1.6 +
+    Math.sin(x * 0.09) * Math.cos(z * 0.07) * 0.7
+  );
+}
+
+function buildTrack(): TrackSample[] {
+  const samples: TrackSample[] = [];
+  const count = 96;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const p = trackPoint(a);
+    const flat = i < 4 || i > count - 4;
+    const y = flat ? 1.6 : 1.6 + Math.sin(a * 2) * 1.7 + Math.sin(a * 5) * 0.45;
+    samples.push({ x: p.x, z: p.z, y, tx: 0, tz: 1, bank: 0 });
+  }
+  for (let i = 0; i < count; i++) {
+    const prev = samples[(i - 1 + count) % count];
+    const next = samples[(i + 1) % count];
+    const tx = next.x - prev.x;
+    const tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    samples[i].tx = tx / len;
+    samples[i].tz = tz / len;
+    const ax = next.x - samples[i].x;
+    const az = next.z - samples[i].z;
+    const bx = samples[i].x - prev.x;
+    const bz = samples[i].z - prev.z;
+    const cross = bx * az - bz * ax;
+    samples[i].bank = THREE.MathUtils.clamp(cross * 0.045, -0.28, 0.28);
+  }
+  return samples;
+}
+
+function nearestTrack(samples: TrackSample[], x: number, z: number): { dist: number; sample: TrackSample; side: number } {
+  let best = Infinity;
+  let sample = samples[0];
+  let side = 0;
+  for (const s of samples) {
+    const dx = x - s.x;
+    const dz = z - s.z;
+    const d = dx * dx + dz * dz;
+    if (d < best) {
+      best = d;
+      sample = s;
+      side = dx * -s.tz + dz * s.tx;
+    }
+  }
+  return { dist: Math.sqrt(best), sample, side };
+}
+
+export function jungleHeight(samples: TrackSample[], x: number, z: number): number {
+  const near = nearestTrack(samples, x, z);
+  const roadY = near.sample.y + near.side * Math.tan(near.sample.bank);
+  const hills = hillHeight(x, z) + 0.4;
+  if (near.dist < ROAD_HALF + 1.2) return roadY;
+  const blend = THREE.MathUtils.smoothstep(near.dist, ROAD_HALF + 1.2, ROAD_HALF + 10);
+  return THREE.MathUtils.lerp(roadY, hills, blend);
+}
+
+function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
+  const seg = quality.level === 'low' ? 72 : quality.level === 'medium' ? 96 : 120;
+  const geo = new THREE.PlaneGeometry(SIZE, SIZE, seg, seg);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    pos.setY(i, jungleHeight(samples, x, z));
+  }
+  geo.computeVertexNormals();
+  const forest = assets.forest!;
+  forest.map.repeat.set(28, 28);
+  forest.normalMap.repeat.set(28, 28);
+  forest.roughnessMap.repeat.set(28, 28);
+  const mat = new THREE.MeshStandardMaterial({
+    map: forest.map,
+    normalMap: forest.normalMap,
+    roughnessMap: forest.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.02,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  const vertices = new Float32Array(pos.array as ArrayLike<number>);
+  const indices = geo.index ? new Uint32Array(geo.index.array as ArrayLike<number>) : new Uint32Array();
+  return { mesh, vertices, indices };
+}
+
+function roadMesh(samples: TrackSample[]): THREE.Mesh {
+  const mud = assets.mud!;
+  mud.map.repeat.set(1, 18);
+  mud.normalMap.repeat.set(1, 18);
+  mud.roughnessMap.repeat.set(1, 18);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const n = samples.length;
+  for (let i = 0; i <= n; i++) {
+    const s = samples[i % n];
+    const nx = -s.tz;
+    const nz = s.tx;
+    const bank = Math.tan(s.bank);
+    for (const side of [-1, 1]) {
+      const x = s.x + nx * side * ROAD_HALF;
+      const z = s.z + nz * side * ROAD_HALF;
+      const y = s.y + side * ROAD_HALF * bank + 0.03;
+      positions.push(x, y, z);
+      uvs.push(side < 0 ? 0 : 1, i / 8);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      map: mud.map,
+      normalMap: mud.normalMap,
+      roughnessMap: mud.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.04,
+    }),
+  );
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function preparePrototype(name: string, height: number): THREE.Object3D {
+  const root = cloneModel(name);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = height / Math.max(0.001, size.y);
+  root.scale.setScalar(scale);
+  root.position.y -= box.min.y * scale;
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const next = mats.map((mat) => {
+      const src = mat as THREE.MeshStandardMaterial;
+      const std = new THREE.MeshStandardMaterial({
+        color: src.color ? src.color.clone().multiplyScalar(0.55) : new THREE.Color(0x3d5a32),
+        map: src.map ?? null,
+        roughness: 0.88,
+        metalness: 0.02,
+        envMapIntensity: 0.28,
+      });
+      return std;
+    });
+    mesh.material = Array.isArray(mesh.material) ? next : next[0];
+  });
+  return root;
+}
+
+function instancePrototype(
+  proto: THREE.Object3D,
+  spots: { x: number; y: number; z: number; rot: number; scale: number }[],
+  shadows: boolean,
+): THREE.Group {
+  const group = new THREE.Group();
+  proto.updateMatrixWorld(true);
+  proto.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, spots.length);
+    inst.castShadow = shadows;
+    inst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    spots.forEach((spot, i) => {
+      dummy.position.set(spot.x, spot.y, spot.z);
+      dummy.rotation.set(0, spot.rot, 0);
+      dummy.scale.setScalar(spot.scale);
+      dummy.updateMatrix();
+      const matrix = new THREE.Matrix4().multiplyMatrices(dummy.matrix, mesh.matrixWorld);
+      inst.setMatrixAt(i, matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  });
+  return group;
+}
 
 export function buildJungle(
   _scene: THREE.Scene,
@@ -13,105 +236,122 @@ export function buildJungle(
   quality: QualitySettings,
 ): BuiltMap {
   const group = new THREE.Group();
-  physics.addGround(220, 0.6, 220, -0.6);
+  const samples = buildTrack();
+  const terrain = terrainMesh(samples, quality);
+  group.add(terrain.mesh);
+  physics.addTrimesh(terrain.vertices, terrain.indices);
 
-  const mud = new THREE.MeshStandardMaterial({
-    map: makeMudTexture(),
-    roughnessMap: makeRoughness(0.88, 24),
-    normalMap: makeNormalFromNoise(128, 16),
-    roughness: 0.9,
-    metalness: 0.04,
-  });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(440, 440), mud);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  group.add(ground);
-
-  const trackMat = new THREE.MeshStandardMaterial({
-    map: makeAlbedo('#5a4630', 256, 22, 1),
-    roughnessMap: makeRoughness(0.8, 18),
-    normalMap: makeNormalFromNoise(),
-    roughness: 0.82,
-    metalness: 0.05,
-  });
-  const track = new THREE.Mesh(new THREE.RingGeometry(30, 44, 72), trackMat);
-  track.rotation.x = -Math.PI / 2;
-  track.position.y = 0.03;
-  track.receiveShadow = true;
-  group.add(track);
+  const road = roadMesh(samples);
+  group.add(road);
 
   const waterMeshes: THREE.Mesh[] = [];
   const puddleMat = new THREE.MeshPhysicalMaterial({
-    color: 0x3a5a62,
-    roughness: 0.08,
-    metalness: 0.2,
-    transmission: 0.2,
+    color: 0x2c4448,
+    roughness: 0.05,
+    metalness: 0.15,
+    transmission: 0.15,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.62,
+    envMapIntensity: 1.4,
   });
-  const puddleSpots = [
-    [38, 8],
-    [20, 32],
-    [-18, 34],
-    [-36, -6],
-    [8, -38],
-  ];
-  for (const [x, z] of puddleSpots) {
-    const puddle = new THREE.Mesh(new THREE.CircleGeometry(3.2, 16), puddleMat);
+  const puddleAt = [8, 22, 40, 62, 80];
+  for (const idx of puddleAt) {
+    const s = samples[idx];
+    const side = 3.4;
+    const x = s.x + -s.tz * side;
+    const z = s.z + s.tx * side;
+    const y = s.y + 0.06;
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.8, 20), puddleMat);
     puddle.rotation.x = -Math.PI / 2;
-    puddle.position.set(x, 0.05, z);
+    puddle.position.set(x, y, z);
     group.add(puddle);
     waterMeshes.push(puddle);
-    addPlanarReflection(group, 6.2, 6.2, x, 0.06, z, quality, 0x6a8a90);
+    addPlanarReflection(group, 3.4, 3.4, x, y + 0.015, z, quality, 0x6f8d86);
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.4, 4.2, 6);
-  const leafGeo = new THREE.ConeGeometry(2.1, 4.4, 7);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9, metalness: 0.02 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4a22, roughness: 0.85, metalness: 0.0 });
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, quality.treeCount);
-  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, quality.treeCount);
-  trunks.castShadow = quality.shadows;
-  leaves.castShadow = quality.shadows;
-  const dummy = new THREE.Object3D();
-  let placed = 0;
-  let guard = 0;
-  while (placed < quality.treeCount && guard < quality.treeCount * 8) {
-    guard++;
-    const x = (Math.random() - 0.5) * 200;
-    const z = (Math.random() - 0.5) * 200;
-    const r = Math.hypot(x, z);
-    if (r > 26 && r < 50) continue;
-    dummy.position.set(x, 2.1, z);
-    dummy.rotation.y = Math.random() * Math.PI;
-    dummy.scale.setScalar(0.8 + Math.random() * 0.7);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(placed, dummy.matrix);
-    dummy.position.y = 5.4;
-    dummy.updateMatrix();
-    leaves.setMatrixAt(placed, dummy.matrix);
-    if (placed % 7 === 0) physics.addBox(x, 2, z, 0.4, 2, 0.4, 0.6);
-    placed++;
-  }
-  group.add(trunks, leaves);
+  const rand = rng(42);
+  const treeNames = ['CommonTree_1', 'CommonTree_2', 'CommonTree_3', 'CommonTree_5', 'PineTree_1', 'PineTree_3', 'Willow_2', 'BirchTree_2'];
+  const bushNames = ['Bush_1', 'Bush_2', 'BushBerries_1', 'Plant_1', 'Plant_3'];
+  const grassNames = ['Grass', 'Grass_2', 'Flowers'];
+  const rockNames = ['Rock_1', 'Rock_3', 'Rock_5', 'Rock_Moss_2', 'Rock_Moss_4', 'TreeStump_Moss', 'WoodLog_Moss'];
 
-  const racingLine: THREE.Vector3[] = [];
-  const checkpoints: THREE.Vector3[] = [];
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * Math.PI * 2;
-    const p = new THREE.Vector3(Math.cos(a) * 37, 0.5, Math.sin(a) * 37);
-    racingLine.push(p);
-    if (i % 5 === 0) checkpoints.push(p.clone());
+  const treeCount = quality.level === 'low' ? 90 : quality.level === 'medium' ? 150 : 210;
+  const bushCount = quality.level === 'low' ? 70 : 130;
+  const grassCount = quality.level === 'low' ? 160 : quality.level === 'medium' ? 280 : 420;
+  const rockCount = quality.level === 'low' ? 28 : 48;
+
+  const scatter = (count: number, minR: number, maxR: number, scaleJitter: number) => {
+    const spots: { x: number; y: number; z: number; rot: number; scale: number }[] = [];
+    let guard = 0;
+    while (spots.length < count && guard < count * 12) {
+      guard++;
+      const x = (rand() - 0.5) * (SIZE - 16);
+      const z = (rand() - 0.5) * (SIZE - 16);
+      const near = nearestTrack(samples, x, z);
+      if (near.dist < minR || near.dist > maxR) continue;
+      spots.push({
+        x,
+        y: jungleHeight(samples, x, z),
+        z,
+        rot: rand() * Math.PI * 2,
+        scale: 0.85 + rand() * scaleJitter,
+      });
+    }
+    return spots;
+  };
+
+  const treeSpots = scatter(treeCount, ROAD_HALF + 3.2, 78, 0.45);
+  treeNames.forEach((name, i) => {
+    const spots = treeSpots.filter((_, idx) => idx % treeNames.length === i);
+    if (!spots.length) return;
+    group.add(instancePrototype(preparePrototype(name, 9.5), spots, quality.shadows));
+  });
+  bushNames.forEach((name, i) => {
+    const spots = scatter(Math.ceil(bushCount / bushNames.length), ROAD_HALF + 1.6, 22, 0.5).filter((_, idx) => idx % 1 === 0);
+    void i;
+    group.add(instancePrototype(preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8), spots, quality.shadows));
+  });
+  grassNames.forEach((name) => {
+    const spots = scatter(Math.ceil(grassCount / grassNames.length), ROAD_HALF + 0.8, 16, 0.6);
+    group.add(instancePrototype(preparePrototype(name, name === 'Flowers' ? 0.55 : 0.7), spots, false));
+  });
+  rockNames.forEach((name, i) => {
+    const spots = scatter(Math.ceil(rockCount / rockNames.length), ROAD_HALF + 2.2, 36, 0.7);
+    void i;
+    const h = name.startsWith('Wood') || name.startsWith('Tree') ? 0.7 : 1.3;
+    group.add(instancePrototype(preparePrototype(name, h), spots, quality.shadows));
+  });
+
+  for (let i = 0; i < treeSpots.length; i += 4) {
+    const s = treeSpots[i];
+    physics.addBox(s.x, s.y + 1.6, s.z, 0.35, 1.6, 0.35, 0.5);
   }
+
+  const placeBuilding = (name: string, x: number, z: number, height: number, rot: number) => {
+    const obj = preparePrototype(name, height);
+    obj.position.set(x, jungleHeight(samples, x, z), z);
+    obj.rotation.y = rot;
+    group.add(obj);
+  };
+  placeBuilding('House_3', 62, 18, 6.2, -0.6);
+  placeBuilding('Tent', 58, 28, 2.4, 0.4);
+  placeBuilding('Tent', -64, -22, 2.3, 1.2);
+  placeBuilding('Bonfire', 56, 24, 0.7, 0);
+  for (let i = 0; i < 6; i++) placeBuilding('Fence', 54 + i * 1.6, 12, 1.3, 0.2);
+
+  const racingLine = samples.map((s) => new THREE.Vector3(s.x, s.y + 0.4, s.z));
+  const checkpoints = [0, 24, 48, 72].map((i) => racingLine[i].clone());
+  const spawnSample = samples[0];
+  const yaw = Math.atan2(spawnSample.tx, spawnSample.tz);
 
   return {
     group,
-    spawn: { x: 37, y: 1.6, z: 0, yaw: 0 },
+    spawn: { x: spawnSample.x, y: spawnSample.y + 1.15, z: spawnSample.z, yaw },
     checkpoints,
     racingLine,
     waterMeshes,
-    wetRoadMeshes: [track, ground],
+    wetRoadMeshes: [road],
     neonMeshes: [],
-    minimapBounds: { minX: -55, maxX: 55, minZ: -55, maxZ: 55 },
+    minimapBounds: { minX: -60, maxX: 60, minZ: -60, maxZ: 60 },
   };
 }

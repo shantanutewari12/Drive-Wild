@@ -45,12 +45,16 @@ export class Vehicle {
     const wheelY = 0.12;
     const wx = stats.width * 0.46;
     const wz = stats.length * 0.32;
-    const wheels: [number, number, number][] = [
-      [wx, wheelY, wz],
-      [-wx, wheelY, wz],
-      [wx, wheelY, -wz],
-      [-wx, wheelY, -wz],
-    ];
+    const anchors = visual.wheelAnchors;
+    const wheels: [number, number, number][] = anchors
+      ? anchors.map((a) => [a.x, a.y, a.z])
+      : [
+          [wx, wheelY, wz],
+          [-wx, wheelY, wz],
+          [wx, wheelY, -wz],
+          [-wx, wheelY, -wz],
+        ];
+    const radius = visual.wheelRadius ?? stats.wheelRadius;
     for (let i = 0; i < 4; i++) {
       const [x, y, z] = wheels[i];
       this.controller.addWheel(
@@ -58,7 +62,7 @@ export class Vehicle {
         { x: 0, y: -1, z: 0 },
         { x: -1, y: 0, z: 0 },
         stats.suspensionRest,
-        stats.wheelRadius,
+        radius,
       );
       this.controller.setWheelSuspensionStiffness(i, 28);
       this.controller.setWheelSuspensionCompression(i, 4.4);
@@ -120,8 +124,24 @@ export class Vehicle {
   syncVisual(): void {
     const t = this.body.translation();
     const r = this.body.rotation();
-    this.visual.root.position.set(t.x, t.y, t.z);
+    const lift = this.visual.kind === 'gltf' ? 0 : 0.55;
+    this.visual.root.position.set(t.x, t.y + lift, t.z);
     this.visual.root.quaternion.set(r.x, r.y, r.z, r.w);
+
+    if (this.visual.kind === 'gltf' && this.visual.spinNodes && this.visual.steerNodes && this.visual.wheelRestY) {
+      for (let i = 0; i < 4; i++) {
+        const suspension = this.controller.wheelSuspensionLength(i) ?? this.stats.suspensionRest;
+        const steering = this.controller.wheelSteering(i) ?? 0;
+        const rotation = this.controller.wheelRotation(i) ?? 0;
+        const spin = this.visual.spinNodes[i];
+        const steerNode = this.visual.steerNodes[i];
+        spin.position.y = this.visual.wheelRestY[i] - (suspension - this.stats.suspensionRest);
+        spin.rotation.set(rotation, 0, 0);
+        if (i < 2) steerNode.rotation.y = steering;
+      }
+      if (this.visual.steeringWheel) this.visual.steeringWheel.rotation.z = -this.steer * 1.6;
+      return;
+    }
 
     for (let i = 0; i < 4; i++) {
       const wheel = this.visual.wheels[i];

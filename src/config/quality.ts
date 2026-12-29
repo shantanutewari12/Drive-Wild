@@ -16,6 +16,8 @@ export interface QualitySettings {
   treeCount: number;
   anisotropy: number;
   antialias: boolean;
+  ao: boolean;
+  aoSamples: number;
 }
 
 export const QUALITY: Record<QualityLevel, QualitySettings> = {
@@ -35,6 +37,8 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
     treeCount: 80,
     anisotropy: 1,
     antialias: false,
+    ao: true,
+    aoSamples: 6,
   },
   medium: {
     level: 'medium',
@@ -52,6 +56,8 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
     treeCount: 160,
     anisotropy: 4,
     antialias: true,
+    ao: true,
+    aoSamples: 10,
   },
   high: {
     level: 'high',
@@ -69,6 +75,8 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
     treeCount: 280,
     anisotropy: 8,
     antialias: true,
+    ao: true,
+    aoSamples: 16,
   },
 };
 

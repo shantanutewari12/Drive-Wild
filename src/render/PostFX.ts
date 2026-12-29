@@ -60,8 +60,59 @@ const FogShader = {
         march += fogDensity * heightFactor * (0.6 + 0.4 * sin(time * 0.3 + t * 6.0 + vUv.x * 4.0));
       }
       float fog = 1.0 - exp(-march * dist * fogHeight * 0.35);
-      fog = clamp(fog, 0.0, 0.82);
+      fog = clamp(fog, 0.0, 0.48);
       gl_FragColor = vec4(mix(color.rgb, fogColor, fog), color.a);
+    }
+  `,
+};
+
+const AoShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    cameraNear: { value: 0.1 },
+    cameraFar: { value: 600 },
+    samples: { value: 10 },
+    radius: { value: 0.55 },
+    intensity: { value: 0.85 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform float cameraNear;
+    uniform float cameraFar;
+    uniform float samples;
+    uniform float radius;
+    uniform float intensity;
+    varying vec2 vUv;
+    float linearDepth(float d) {
+      float z = d * 2.0 - 1.0;
+      return (2.0 * cameraNear * cameraFar) / (cameraFar + cameraNear - z * (cameraFar - cameraNear));
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float depth = linearDepth(texture2D(tDepth, vUv).x);
+      float occ = 0.0;
+      float n = max(samples, 4.0);
+      for (int i = 0; i < 16; i++) {
+        if (float(i) >= n) break;
+        float a = float(i) * 2.399963;
+        float r = radius * (0.35 + 0.65 * float(i) / n) / max(depth, 1.0);
+        vec2 offset = vec2(cos(a), sin(a)) * r;
+        float sampleDepth = linearDepth(texture2D(tDepth, vUv + offset).x);
+        float diff = depth - sampleDepth;
+        occ += step(0.04, diff) * (1.0 - smoothstep(0.04, 1.6, diff));
+      }
+      occ = clamp(occ / n, 0.0, 1.0);
+      float ao = 1.0 - occ * intensity;
+      gl_FragColor = vec4(color.rgb * ao, color.a);
     }
   `,
 };
@@ -109,6 +160,7 @@ export class PostFX {
   private bloom: UnrealBloomPass;
   private fogPass: ShaderPass;
   private gradePass: ShaderPass;
+  private aoPass: ShaderPass;
   private depthTarget: THREE.WebGLRenderTarget;
   private quality: QualitySettings;
 
@@ -119,7 +171,12 @@ export class PostFX {
     this.depthTarget.depthTexture = new THREE.DepthTexture(size.x, size.y);
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(size, quality.bloomStrength, quality.bloomRadius, 0.72);
+    this.aoPass = new ShaderPass(AoShader);
+    this.aoPass.uniforms.tDepth.value = this.depthTarget.depthTexture;
+    this.aoPass.uniforms.samples.value = quality.aoSamples;
+    this.aoPass.enabled = quality.ao;
+    this.composer.addPass(this.aoPass);
+    this.bloom = new UnrealBloomPass(size, quality.bloomStrength * 0.55, quality.bloomRadius, 0.92);
     this.bloom.enabled = quality.bloom;
     this.composer.addPass(this.bloom);
     this.fogPass = new ShaderPass(FogShader);

@@ -1,4 +1,4 @@
-const CACHE = 'drive-wild-v1';
+const CACHE = 'drive-wild-v2';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './sw.js'];
 
 self.addEventListener('install', (event) => {

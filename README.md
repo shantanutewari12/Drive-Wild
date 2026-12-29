@@ -63,8 +63,8 @@ Mobile:
 ## Defaults chosen during development
 
 - Car display names live in `src/config/branding.ts`. Official logos are not used.
-- Cars and maps are original procedural low-poly meshes.
-- Textures are generated at runtime on canvas.
+- Jungle and the Thar Roxx stand-in use local CC0 models, HDRI, and PBR textures listed in `ASSETS.md`.
+- Other maps still use the earlier procedural layout.
 - Sounds are generated with the Web Audio API, so there are no audio files to download.
 - Quality starts on Auto (`src/config/quality.ts`) and can be overridden in the menu.
 - Race length is 3 laps.
@@ -79,8 +79,8 @@ On first load the game shows a progress bar, caches same-origin files, then show
 ## Test checklist
 
 1. `npm install && npm run dev`
-2. Start Free Drive on the Test Track and drive with WASD.
-3. Try Jungle, City, Village, and Moon.
+2. Start Free Drive on Jungle with the Thar Roxx and drive with WASD.
+3. Confirm the car, hills, trees, rain, fog, and wet-road reflections are visible.
 4. Start Race vs AI and confirm lap, position, and timer.
 5. Start Time Trial, finish a lap, reload, and confirm the best lap remains.
 6. `npm run build && npm run preview`, wait for **Ready to play offline**, then reload with the network disabled.

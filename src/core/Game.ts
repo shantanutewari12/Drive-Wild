@@ -8,6 +8,8 @@ import { Input } from './Input';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Vehicle } from '../physics/Vehicle';
 import { createCarMesh } from '../vehicles/CarFactory';
+import { createGltfCar } from '../vehicles/GltfCar';
+import { assets } from '../assets/AssetLibrary';
 import { MAP_BUILDERS } from '../maps';
 import { buildTestTrack } from '../maps/testTrack';
 import type { BuiltMap } from '../maps/types';
@@ -69,7 +71,9 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.78;
     this.renderer.shadowMap.enabled = q.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 600);
     this.weather = new Weather(q);
     this.bindUi();
@@ -81,7 +85,9 @@ export class Game {
   async boot(): Promise<void> {
     this.hud.setLoading(0.1, 'Starting physics…');
     await RAPIER.init();
-    await registerServiceWorker((p, text) => this.hud.setLoading(p, text));
+    this.hud.setLoading(0.2, 'Loading jungle assets…');
+    await assets.load(this.renderer, (p, text) => this.hud.setLoading(0.2 + p * 0.45, text));
+    await registerServiceWorker((p, text) => this.hud.setLoading(0.65 + p * 0.3, text));
     this.hud.setLoading(1, 'Ready to play offline');
     await new Promise((r) => setTimeout(r, 700));
     this.hud.hideLoader();
@@ -93,6 +99,7 @@ export class Game {
     const ui = this.hud.root;
     ui.querySelector('#btn-start')!.addEventListener('click', () => this.startFromMenu());
     ui.querySelector('#btn-pause')!.addEventListener('click', () => this.setPaused(true));
+    ui.querySelector('#btn-exit')!.addEventListener('click', () => this.toMenu());
     ui.querySelector('#btn-resume')!.addEventListener('click', () => this.setPaused(false));
     ui.querySelector('#btn-menu')!.addEventListener('click', () => this.toMenu());
     ui.querySelector('#btn-cam')!.addEventListener('click', () => {
@@ -141,6 +148,7 @@ export class Game {
   }
 
   private async startFromMenu(): Promise<void> {
+    this.audio.play();
     await this.audio.unlock();
     const mode = (this.hud.root.querySelector('#mode') as HTMLSelectElement).value as Mode;
     const mapId = (this.hud.root.querySelector('#map') as HTMLSelectElement).value as MapId;
@@ -160,27 +168,38 @@ export class Game {
     const cfg = MAPS[this.mapId];
     const q = QUALITY[this.qualityLevel];
     this.physics = new PhysicsWorld(cfg.gravity);
-    this.scene.background = new THREE.Color(cfg.sky);
-    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, cfg.fogDensity) : null;
+    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, this.mapId === 'jungle' ? 0.007 : cfg.fogDensity) : null;
+    if (this.mapId === 'jungle' && assets.hdri) {
+      this.applyHdri(assets.hdri);
+    } else {
+      this.scene.background = new THREE.Color(cfg.sky);
+      this.scene.environment = null;
+    }
 
-    this.hemi = new THREE.HemisphereLight(cfg.sky, 0x3a3020, cfg.ambient);
+    this.hemi = new THREE.HemisphereLight(0xb7c9a4, 0x2a2418, this.mapId === 'jungle' ? 0.22 : cfg.ambient);
     this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(cfg.sunColor, cfg.sunIntensity);
+    this.sun = new THREE.DirectionalLight(cfg.sunColor, this.mapId === 'jungle' ? 2.8 : cfg.sunIntensity);
     this.sun.position.set(40, 60, 20);
     this.sun.castShadow = q.shadows;
     if (q.shadows) {
       this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
-      this.sun.shadow.camera.left = -60;
-      this.sun.shadow.camera.right = 60;
-      this.sun.shadow.camera.top = 60;
-      this.sun.shadow.camera.bottom = -60;
+      this.sun.shadow.camera.left = -42;
+      this.sun.shadow.camera.right = 42;
+      this.sun.shadow.camera.top = 42;
+      this.sun.shadow.camera.bottom = -42;
+      this.sun.shadow.camera.near = 2;
+      this.sun.shadow.camera.far = 140;
+      this.sun.shadow.bias = -0.00025;
+      this.sun.shadow.normalBias = 0.03;
+      this.sun.shadow.radius = 3;
     }
     this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
 
     const builder = MAP_BUILDERS[this.mapId] ?? buildTestTrack;
     this.map = builder(this.scene, this.physics, cfg, q);
     this.scene.add(this.map.group);
-    if (this.map.wetRoadMeshes[0]) {
+    if (this.mapId !== 'jungle' && this.map.wetRoadMeshes[0]) {
       addPlanarReflection(this.map.group, 18, 10, this.map.spawn.x, 0.07, this.map.spawn.z, q, 0x778888);
     }
     this.weather.attach(this.scene, cfg.rain);
@@ -190,7 +209,7 @@ export class Game {
 
     const stats = CARS[this.save.carId];
     const paint = PAINTS.find((p) => p.id === this.save.paintId)?.color ?? PAINTS[0].color;
-    const visual = createCarMesh(stats, paint);
+    const visual = assets.ready ? createGltfCar(paint, q.level === 'low') : createCarMesh(stats, paint);
     this.scene.add(visual.root);
     this.vehicle = new Vehicle(this.physics.world, stats, visual, this.map.spawn);
     this.vehicle.syncVisual();
@@ -206,7 +225,7 @@ export class Game {
       for (let i = 0; i < 3; i++) {
         const aiStats = CARS[ids[(ids.indexOf(this.save.carId) + i + 1) % ids.length]];
         const aiPaint = PAINTS[(i + 2) % PAINTS.length].color;
-        const aiVisual = createCarMesh(aiStats, aiPaint);
+        const aiVisual = assets.ready ? createGltfCar(aiPaint, true) : createCarMesh(aiStats, aiPaint);
         this.scene.add(aiVisual.root);
         const spawn = {
           x: this.map.spawn.x - 4,
@@ -237,8 +256,12 @@ export class Game {
       this.scene.remove(this.map.group);
       this.map = null;
     }
-    if (this.sun) this.scene.remove(this.sun);
+    if (this.sun) {
+      this.scene.remove(this.sun);
+      this.scene.remove(this.sun.target);
+    }
     if (this.hemi) this.scene.remove(this.hemi);
+    this.scene.environment = null;
     this.weather.dispose(this.scene);
     this.post?.dispose();
     this.post = null;
@@ -246,6 +269,7 @@ export class Game {
   }
 
   private toMenu(): void {
+    this.audio.stop();
     this.running = false;
     this.paused = false;
     this.hud.showPause(false);
@@ -258,6 +282,8 @@ export class Game {
     if (!this.running) return;
     this.paused = v;
     this.hud.showPause(v);
+    if (v) this.audio.stop();
+    else this.audio.play();
   }
 
   private frame(): void {
@@ -282,7 +308,8 @@ export class Game {
       }
       this.vehicle.syncVisual();
       for (const driver of this.ai) driver.vehicle.syncVisual();
-      this.updateCamera();
+      this.updateCamera(dt);
+      this.followSun();
       const kmh = this.vehicle.speed() * 3.6;
       this.hud.setSpeed(kmh, drive.throttle);
       const now = performance.now();
@@ -311,23 +338,49 @@ export class Game {
     else this.renderer.render(this.scene, this.camera);
   }
 
-  private updateCamera(): void {
+  private updateCamera(dt: number): void {
     if (!this.vehicle) return;
     const pos = this.vehicle.position();
     const yaw = this.vehicle.yaw();
     const back = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const speed = Math.abs(this.vehicle.speed());
+    const targetFov = 58 + Math.min(16, speed * 0.42);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.camMode === 0 ? targetFov : 65, 1 - Math.pow(0.02, dt));
+    this.camera.updateProjectionMatrix();
     if (this.camMode === 1) {
-      this.camera.position.copy(pos).add(new THREE.Vector3(0, 1.45, 0)).addScaledVector(back, -0.6);
-      this.camera.lookAt(pos.clone().addScaledVector(back, -14).add(new THREE.Vector3(0, 1.2, 0)));
+      this.camera.position.copy(pos).add(new THREE.Vector3(0, 1.55, 0)).addScaledVector(back, -0.4);
+      this.camera.lookAt(pos.clone().addScaledVector(back, -16).add(new THREE.Vector3(0, 1.25, 0)));
     } else if (this.camMode === 2) {
-      const target = pos.clone().addScaledVector(back, 14).add(new THREE.Vector3(0, 8, 0));
+      const target = pos.clone().addScaledVector(back, 12).add(new THREE.Vector3(0, 6.5, 0));
       this.camera.position.lerp(target, 0.08);
-      this.camera.lookAt(pos);
+      this.camera.lookAt(pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
     } else {
-      const target = pos.clone().addScaledVector(back, 8.5).add(new THREE.Vector3(0, 3.4, 0));
-      this.camera.position.lerp(target, 0.12);
-      this.camera.lookAt(pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+      const target = pos.clone().addScaledVector(back, 6.8).add(new THREE.Vector3(0, 2.15, 0));
+      if (this.camera.position.distanceTo(target) > 22) this.camera.position.copy(target);
+      else this.camera.position.lerp(target, 1 - Math.pow(0.0008, dt));
+      const look = pos.clone().addScaledVector(back, -7).add(new THREE.Vector3(0, 1.15, 0));
+      this.camera.lookAt(look);
+      const roll = THREE.MathUtils.clamp(-this.vehicle.steer * 0.55 - this.vehicle.body.angvel().y * 0.04, -0.12, 0.12);
+      this.camera.rotateZ(roll);
     }
+  }
+
+  private followSun(): void {
+    if (!this.sun || !this.vehicle) return;
+    const p = this.vehicle.position();
+    this.sun.target.position.set(p.x, p.y, p.z);
+    this.sun.position.set(p.x + 28, p.y + 42, p.z + 16);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  private applyHdri(hdri: THREE.DataTexture): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const env = pmrem.fromEquirectangular(hdri).texture;
+    this.scene.environment = env;
+    this.scene.background = hdri;
+    this.scene.backgroundIntensity = 0.28;
+    this.scene.environmentIntensity = 0.45;
+    pmrem.dispose();
   }
 
   private drawMinimap(): void {
