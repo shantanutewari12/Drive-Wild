@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { MapConfig } from '../config/maps';
+import type { QualitySettings } from '../config/quality';
+import type { BuiltMap } from './types';
+import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '../render/Textures';
+import { addPlanarReflection } from '../render/Reflections';
+
+export function buildVillage(
+  _scene: THREE.Scene,
+  physics: PhysicsWorld,
+  _cfg: MapConfig,
+  quality: QualitySettings,
+): BuiltMap {
+  const group = new THREE.Group();
+  physics.addGround(200, 0.5, 200, -0.5);
+
+  const field = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    new THREE.MeshStandardMaterial({
+      map: makeAlbedo('#7a8a3a', 256, 18, 18),
+      roughnessMap: makeRoughness(0.92, 16),
+      roughness: 0.94,
+      metalness: 0.02,
+    }),
+  );
+  field.rotation.x = -Math.PI / 2;
+  field.receiveShadow = true;
+  group.add(field);
+
+  const dirt = new THREE.Mesh(
+    new THREE.RingGeometry(26, 38, 56),
+    new THREE.MeshStandardMaterial({
+      map: makeMudTexture(),
+      roughnessMap: makeRoughness(0.9, 20),
+      normalMap: makeNormalFromNoise(),
+      roughness: 0.9,
+      metalness: 0.03,
+    }),
+  );
+  dirt.rotation.x = -Math.PI / 2;
+  dirt.position.y = 0.03;
+  group.add(dirt);
+
+  const hutMat = new THREE.MeshStandardMaterial({ color: 0xb08958, roughness: 0.85, metalness: 0.04 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x6a3a22, roughness: 0.8 });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.2;
+    const x = Math.cos(a) * 52;
+    const z = Math.sin(a) * 52;
+    const hut = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 4.5), hutMat);
+    hut.position.set(x, 1.6, z);
+    hut.castShadow = quality.shadows;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.2, 4), roofMat);
+    roof.position.set(x, 4.2, z);
+    roof.rotation.y = Math.PI / 4;
+    group.add(hut, roof);
+    physics.addBox(x, 1.6, z, 2.5, 1.6, 2.25);
+  }
+
+  const well = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.4, 1.6, 1.4, 12),
+    new THREE.MeshStandardMaterial({ color: 0x8a8680, roughness: 0.7, metalness: 0.15 }),
+  );
+  well.position.set(0, 0.7, 0);
+  group.add(well);
+  physics.addBox(0, 0.7, 0, 1.5, 0.7, 1.5);
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(1.1, 12),
+    new THREE.MeshPhysicalMaterial({ color: 0x3d6d78, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.8 }),
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(0, 1.35, 0);
+  group.add(water);
+  addPlanarReflection(group, 2.2, 2.2, 0, 1.36, 0, quality, 0x6a9098);
+
+  const cropGeo = new THREE.BoxGeometry(0.3, 0.8, 0.3);
+  const cropMat = new THREE.MeshStandardMaterial({ color: 0xc2b14a, roughness: 0.9 });
+  const crops = new THREE.InstancedMesh(cropGeo, cropMat, quality.level === 'low' ? 80 : 160);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < crops.count; i++) {
+    dummy.position.set(-70 + (i % 20) * 1.4, 0.4, 48 + Math.floor(i / 20) * 1.4);
+    dummy.updateMatrix();
+    crops.setMatrixAt(i, dummy.matrix);
+  }
+  group.add(crops);
+
+  const racingLine: THREE.Vector3[] = [];
+  const checkpoints: THREE.Vector3[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const p = new THREE.Vector3(Math.cos(a) * 32, 0.5, Math.sin(a) * 32);
+    racingLine.push(p);
+    if (i % 4 === 0) checkpoints.push(p.clone());
+  }
+
+  return {
+    group,
+    spawn: { x: 32, y: 1.6, z: 0, yaw: 0 },
+    checkpoints,
+    racingLine,
+    waterMeshes: [water],
+    wetRoadMeshes: [dirt],
+    neonMeshes: [],
+    minimapBounds: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 },
+  };
+}
