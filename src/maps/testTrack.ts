@@ -92,7 +92,7 @@ export function buildTestTrack(
 
   return {
     group,
-    spawn: { x: 35, y: 1.6, z: 0, yaw: 0 },
+    spawn: { x: 35, y: 1.35, z: 16, yaw: 0 },
     checkpoints,
     racingLine,
     waterMeshes: [],

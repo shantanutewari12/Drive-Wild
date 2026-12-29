@@ -6,6 +6,7 @@ export class AudioEngine {
   private rainGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private skidGain: GainNode | null = null;
+  private nitroGain: GainNode | null = null;
   private started = false;
   muted = false;
 
@@ -19,6 +20,7 @@ export class AudioEngine {
     this.startNoise('rain');
     this.startNoise('ambient');
     this.startNoise('skid');
+    this.startNoise('nitro');
   }
 
   private startEngine(): void {
@@ -51,7 +53,7 @@ export class AudioEngine {
     this.muted = true;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    for (const gain of [this.engineGain, this.rainGain, this.ambientGain, this.skidGain]) {
+    for (const gain of [this.engineGain, this.rainGain, this.ambientGain, this.skidGain, this.nitroGain]) {
       if (!gain) continue;
       gain.gain.cancelScheduledValues(t);
       gain.gain.setValueAtTime(0, t);
@@ -62,7 +64,7 @@ export class AudioEngine {
     this.muted = false;
   }
 
-  private startNoise(kind: 'rain' | 'ambient' | 'skid'): void {
+  private startNoise(kind: 'rain' | 'ambient' | 'skid' | 'nitro'): void {
     if (!this.ctx) return;
     const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -81,6 +83,11 @@ export class AudioEngine {
       filter.type = 'bandpass';
       filter.frequency.value = 1400;
       this.skidGain = gain;
+    } else if (kind === 'nitro') {
+      filter.type = 'bandpass';
+      filter.frequency.value = 680;
+      filter.Q.value = 0.7;
+      this.nitroGain = gain;
     } else {
       filter.type = 'lowpass';
       filter.frequency.value = 400;
@@ -92,7 +99,7 @@ export class AudioEngine {
     src.start();
   }
 
-  update(speed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number): void {
+  update(speed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number, nitro = false): void {
     if (!this.ctx || this.muted) {
       if (this.engineGain) this.engineGain.gain.value = 0;
       return;
@@ -107,5 +114,6 @@ export class AudioEngine {
     if (this.rainGain) this.rainGain.gain.setTargetAtTime(raining ? 0.05 : 0, this.ctx.currentTime, 0.3);
     if (this.ambientGain) this.ambientGain.gain.setTargetAtTime(ambientLevel, this.ctx.currentTime, 0.3);
     if (this.skidGain) this.skidGain.gain.setTargetAtTime(skidding ? 0.06 : 0, this.ctx.currentTime, 0.05);
+    if (this.nitroGain) this.nitroGain.gain.setTargetAtTime(nitro ? 0.08 : 0, this.ctx.currentTime, 0.06);
   }
 }

@@ -52,13 +52,25 @@ button.primary { width: 100%; background: var(--accent); border: 0; font-weight:
 }
 
 .speedo {
-  position: absolute; right: 16px; bottom: 16px; width: 120px; height: 120px;
-  border-radius: 50%; background: rgba(8,12,10,0.7); border: 3px solid rgba(255,255,255,0.2);
+  position: absolute; right: 16px; bottom: 16px; width: 132px; height: 132px;
+  border-radius: 50%; background: rgba(8,12,10,0.82); border: 3px solid rgba(255,255,255,0.35);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
 }
-#speed-val { font-size: 32px; font-weight: 800; line-height: 1; }
-.unit { font-size: 11px; opacity: 0.7; }
+#speed-val { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+.unit { font-size: 13px; opacity: 0.9; font-weight: 700; letter-spacing: 0.08em; }
 #gear-val { margin-top: 4px; color: var(--accent); font-weight: 700; }
+.nitro-wrap {
+  position: absolute; right: 18px; bottom: 158px; width: 132px;
+  background: rgba(8,12,10,0.72); border-radius: 10px; padding: 6px 8px;
+}
+.nitro-label { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; margin-bottom: 4px; }
+.nitro-track { height: 10px; background: #1b2a20; border-radius: 99px; overflow: hidden; }
+#nitro-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffb347, #ff5a1f); }
+.reset-btn {
+  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%);
+  background: #d4651a; border: 0; font-weight: 800; padding: 12px 18px;
+}
 
 .touch { position: absolute; inset: 0; pointer-events: none; }
 .touch button { pointer-events: auto; }
@@ -81,6 +93,7 @@ button.primary { width: 100%; background: var(--accent); border: 0; font-weight:
 @media (max-width: 800px) {
   .menu-grid { grid-template-columns: 1fr; }
   #minimap { width: 100px; height: 100px; }
-  .speedo { width: 92px; height: 92px; }
-  #speed-val { font-size: 24px; }
+  .speedo { width: 104px; height: 104px; }
+  #speed-val { font-size: 30px; }
+  .nitro-wrap { width: 104px; bottom: 128px; }
 }

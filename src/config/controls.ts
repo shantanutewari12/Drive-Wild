@@ -4,6 +4,7 @@ export const KEYS = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   handbrake: ['Space'],
+  nitro: ['ShiftLeft', 'ShiftRight'],
   camera: ['KeyC'],
   pause: ['Escape', 'KeyP'],
   reset: ['KeyR'],

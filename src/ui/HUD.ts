@@ -10,6 +10,8 @@ export class HUD {
   loadText: HTMLElement;
   minimap: HTMLCanvasElement;
   touchEl: HTMLElement;
+  nitroFill: HTMLElement;
+  resetBtn: HTMLButtonElement;
 
   constructor(host: HTMLElement) {
     host.innerHTML = `
@@ -27,12 +29,18 @@ export class HUD {
           <div class="unit">km/h</div>
           <div id="gear-val">N</div>
         </div>
+        <div class="nitro-wrap">
+          <div class="nitro-label">NITRO</div>
+          <div class="nitro-track"><div id="nitro-fill"></div></div>
+        </div>
+        <button id="btn-reset" class="reset-btn hidden" type="button">Reset car</button>
         <div id="touch" class="touch hidden">
           <div class="steer-pad">
             <button data-act="left" type="button">◀</button>
             <button data-act="right" type="button">▶</button>
           </div>
           <div class="pedals">
+            <button data-act="nitro" type="button">Nitro</button>
             <button data-act="brake" type="button">Brake</button>
             <button data-act="hand" type="button">Hand</button>
             <button data-act="gas" type="button">Gas</button>
@@ -70,7 +78,7 @@ export class HUD {
         </div>
         <div id="garage"></div>
         <button id="btn-start" class="primary" type="button">Start</button>
-        <p class="help">Desktop: WASD / arrows, Space handbrake, C camera, R reset, Esc pause</p>
+        <p class="help">Desktop: WASD / arrows, Shift nitro, Space handbrake, C camera, R reset, Esc pause</p>
         <label class="tilt"><input id="tilt" type="checkbox" /> Tilt steering (mobile)</label>
       </div>
       <div id="pause" class="panel hidden">
@@ -97,6 +105,8 @@ export class HUD {
     this.loadText = host.querySelector('#load-text')!;
     this.minimap = host.querySelector('#minimap')!;
     this.touchEl = host.querySelector('#touch')!;
+    this.nitroFill = host.querySelector('#nitro-fill')!;
+    this.resetBtn = host.querySelector('#btn-reset')!;
   }
 
   setLoading(p: number, text: string): void {
@@ -127,5 +137,13 @@ export class HUD {
 
   setInfo(text: string): void {
     this.infoEl.textContent = text;
+  }
+
+  setNitro(amount: number): void {
+    this.nitroFill.style.width = `${Math.round(Math.max(0, Math.min(1, amount)) * 100)}%`;
+  }
+
+  showReset(show: boolean): void {
+    this.resetBtn.classList.toggle('hidden', !show);
   }
 }

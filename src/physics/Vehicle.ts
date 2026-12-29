@@ -10,7 +10,11 @@ export class Vehicle {
   body: RAPIER.RigidBody;
   controller: RAPIER.DynamicRayCastVehicleController;
   steer = 0;
+  nitro = 1;
+  boosting = false;
   spawn: { x: number; y: number; z: number; yaw: number };
+  private flames: THREE.Mesh[] = [];
+  private flameLight: THREE.PointLight | null = null;
 
   constructor(
     world: RAPIER.World,
@@ -22,19 +26,24 @@ export class Vehicle {
     this.visual = visual;
     this.spawn = spawn;
 
-    const hx = stats.width * 0.42;
-    const hy = stats.height * 0.28;
-    const hz = stats.length * 0.42;
+    const hx = stats.width * 0.38;
+    const hy = stats.height * 0.22;
+    const hz = stats.length * 0.38;
     const desc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(spawn.x, spawn.y, spawn.z)
       .setRotation(yawQuat(spawn.yaw))
       .setCanSleep(false)
-      .setLinearDamping(0.15)
-      .setAngularDamping(0.6);
+      .setLinearDamping(0.04)
+      .setAngularDamping(2.4)
+      .setCcdEnabled(true);
     this.body = world.createRigidBody(desc);
     const density = stats.mass / (hx * 2 * hy * 2 * hz * 2);
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hx, hy, hz).setDensity(density).setFriction(0.6).setTranslation(0, hy + 0.15, 0),
+      RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+        .setDensity(density)
+        .setFriction(0.25)
+        .setRestitution(0.02)
+        .setTranslation(0, hy + 0.28, 0),
       this.body,
     );
 
@@ -42,7 +51,7 @@ export class Vehicle {
     this.controller.indexUpAxis = 1;
     this.controller.setIndexForwardAxis = 2;
 
-    const wheelY = 0.12;
+    const wheelY = 0.18;
     const wx = stats.width * 0.46;
     const wz = stats.length * 0.32;
     const anchors = visual.wheelAnchors;
@@ -55,22 +64,25 @@ export class Vehicle {
           [-wx, wheelY, -wz],
         ];
     const radius = visual.wheelRadius ?? stats.wheelRadius;
+    const rest = Math.max(0.28, stats.suspensionRest);
     for (let i = 0; i < 4; i++) {
       const [x, y, z] = wheels[i];
       this.controller.addWheel(
         { x, y, z },
         { x: 0, y: -1, z: 0 },
         { x: -1, y: 0, z: 0 },
-        stats.suspensionRest,
+        rest,
         radius,
       );
-      this.controller.setWheelSuspensionStiffness(i, 28);
-      this.controller.setWheelSuspensionCompression(i, 4.4);
-      this.controller.setWheelSuspensionRelaxation(i, 5.2);
-      this.controller.setWheelMaxSuspensionTravel(i, 0.28);
+      this.controller.setWheelSuspensionStiffness(i, 46);
+      this.controller.setWheelSuspensionCompression(i, 4.6);
+      this.controller.setWheelSuspensionRelaxation(i, 5.4);
+      this.controller.setWheelMaxSuspensionTravel(i, 0.32);
       this.controller.setWheelFrictionSlip(i, stats.grip);
-      this.controller.setWheelSideFrictionStiffness(i, 1.0);
+      this.controller.setWheelSideFrictionStiffness(i, 0.7);
     }
+
+    this.attachFlames();
   }
 
   speed(): number {
@@ -79,42 +91,46 @@ export class Vehicle {
 
   applyInput(input: DriveInput, dt: number): void {
     const speed = this.speed();
-    const max = this.stats.maxSpeed;
+    const wantsBoost = input.nitro && input.throttle > 0 && this.nitro > 0.02 && speed > -1;
+    this.boosting = wantsBoost;
+    if (wantsBoost) this.nitro = Math.max(0, this.nitro - dt * 0.22);
+    else this.nitro = Math.min(1, this.nitro + dt * 0.18);
+
+    const boost = this.boosting ? 1.28 : 1;
+    const max = this.stats.maxSpeed * (this.boosting ? 1.12 : 1);
     let engine = 0;
-    if (input.throttle > 0 && speed < max) {
-      engine = this.stats.engineForce * input.throttle * (1 - Math.max(0, speed) / max);
+    const grounded = [0, 1, 2, 3].filter((i) => this.controller.wheelIsInContact(i)).length;
+    if (input.throttle > 0 && speed < max && grounded >= 2) {
+      const curve = 1 - Math.pow(Math.max(0, speed) / max, 1.35);
+      engine = this.stats.engineForce * input.throttle * boost * Math.max(0.18, curve);
     } else if (input.brake > 0) {
-      if (speed > 1) {
-        engine = 0;
-      } else {
-        engine = -this.stats.engineForce * 0.45 * input.brake;
-      }
+      if (speed > 0.35) engine = 0;
+      else engine = -this.stats.engineForce * 0.18 * input.brake;
     }
 
-    this.controller.setWheelEngineForce(0, engine);
-    this.controller.setWheelEngineForce(1, engine);
-    this.controller.setWheelEngineForce(2, engine * 0.7);
-    this.controller.setWheelEngineForce(3, engine * 0.7);
+    for (let i = 0; i < 4; i++) this.controller.setWheelEngineForce(i, engine);
 
-    const targetSteer = input.steer * this.stats.steerAngle * (1 - Math.min(0.55, Math.abs(speed) / (max * 1.4)));
-    this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, 1 - Math.pow(0.001, dt));
+    const steerLimit = this.stats.steerAngle * (1 - Math.min(0.72, Math.abs(speed) / (max * 0.5)));
+    const targetSteer = input.steer * steerLimit;
+    this.steer = THREE.MathUtils.lerp(this.steer, targetSteer, 1 - Math.pow(0.004, dt));
     this.controller.setWheelSteering(0, this.steer);
     this.controller.setWheelSteering(1, this.steer);
 
-    const brake = input.handbrake ? this.stats.brakeForce * 1.4 : input.brake * this.stats.brakeForce;
-    const rearBrake = input.handbrake ? this.stats.brakeForce * 2.2 : brake;
-    this.controller.setWheelBrake(0, brake * 0.7);
-    this.controller.setWheelBrake(1, brake * 0.7);
+    const brake = input.handbrake ? this.stats.brakeForce * 2.1 : input.brake * this.stats.brakeForce * 2.4;
+    const rearBrake = input.handbrake ? this.stats.brakeForce * 3.2 : brake;
+    this.controller.setWheelBrake(0, brake * 0.75);
+    this.controller.setWheelBrake(1, brake * 0.75);
     this.controller.setWheelBrake(2, rearBrake);
     this.controller.setWheelBrake(3, rearBrake);
 
-    if (input.handbrake) {
-      this.controller.setWheelFrictionSlip(2, this.stats.grip * 0.35);
-      this.controller.setWheelFrictionSlip(3, this.stats.grip * 0.35);
-    } else {
-      this.controller.setWheelFrictionSlip(2, this.stats.grip);
-      this.controller.setWheelFrictionSlip(3, this.stats.grip);
-    }
+    const slip = input.handbrake ? this.stats.grip * 0.32 : this.stats.grip;
+    this.controller.setWheelFrictionSlip(2, slip);
+    this.controller.setWheelFrictionSlip(3, slip);
+    this.controller.setWheelFrictionSlip(0, this.stats.grip);
+    this.controller.setWheelFrictionSlip(1, this.stats.grip);
+
+    this.applyStability(speed, dt);
+    this.updateFlames();
   }
 
   updateController(dt: number): void {
@@ -135,7 +151,8 @@ export class Vehicle {
         const rotation = this.controller.wheelRotation(i) ?? 0;
         const spin = this.visual.spinNodes[i];
         const steerNode = this.visual.steerNodes[i];
-        spin.position.y = this.visual.wheelRestY[i] - (suspension - this.stats.suspensionRest);
+        const rest = Math.max(0.28, this.stats.suspensionRest);
+        spin.position.y = this.visual.wheelRestY[i] - (suspension - rest);
         spin.rotation.set(rotation, 0, 0);
         if (i < 2) steerNode.rotation.y = steering;
       }
@@ -164,6 +181,13 @@ export class Vehicle {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steer = 0;
+    this.boosting = false;
+  }
+
+  upright(): number {
+    const r = this.body.rotation();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+    return up.y;
   }
 
   position(): THREE.Vector3 {
@@ -176,6 +200,51 @@ export class Vehicle {
     const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
     const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
     return e.y;
+  }
+
+  private applyStability(speed: number, dt: number): void {
+    const contacts = [0, 1, 2, 3].filter((i) => this.controller.wheelIsInContact(i)).length;
+    if (contacts < 2) return;
+    const yaw = this.body.angvel().y;
+    this.body.addTorque({ x: 0, y: -yaw * this.stats.mass * 0.08, z: 0 }, true);
+    void speed;
+    void dt;
+  }
+
+  private attachFlames(): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffb347,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const anchors = this.visual.wheelAnchors;
+    const rear = anchors ? Math.min(...anchors.map((a) => a.z)) - 0.85 : -this.stats.length * 0.52;
+    for (const x of [-0.55, 0.55]) {
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.95, 8), mat.clone());
+      flame.rotation.x = Math.PI / 2;
+      flame.position.set(x, 0.38, rear);
+      flame.visible = false;
+      flame.renderOrder = 4;
+      this.visual.root.add(flame);
+      this.flames.push(flame);
+    }
+    this.flameLight = new THREE.PointLight(0xff7a22, 0, 8, 2);
+    this.flameLight.position.set(0, 0.5, rear);
+    this.visual.root.add(this.flameLight);
+  }
+
+  private updateFlames(): void {
+    for (const flame of this.flames) {
+      flame.visible = this.boosting;
+      const mat = flame.material as THREE.MeshBasicMaterial;
+      mat.opacity = this.boosting ? 0.95 : 0;
+      const pulse = 0.9 + Math.random() * 0.35;
+      flame.scale.set(pulse, pulse * (this.boosting ? 1.45 : 1), pulse);
+      mat.color.setHSL(0.06 + Math.random() * 0.05, 1, 0.58);
+    }
+    if (this.flameLight) this.flameLight.intensity = this.boosting ? 6 : 0;
   }
 }
 

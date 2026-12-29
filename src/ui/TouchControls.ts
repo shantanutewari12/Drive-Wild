@@ -11,6 +11,7 @@ export function bindTouchControls(root: HTMLElement, input: Input): void {
     if (act === 'gas') input.touch.throttle = on ? 1 : 0;
     if (act === 'brake') input.touch.brake = on ? 1 : 0;
     if (act === 'hand') input.touch.handbrake = on;
+    if (act === 'nitro') input.touch.nitro = on;
   };
 
   touch.querySelectorAll('button').forEach((btn) => {

@@ -21,6 +21,14 @@ export class PhysicsWorld {
     );
   }
 
+  addHeightfield(nrows: number, ncols: number, heights: Float32Array, scaleX: number, scaleZ: number): RAPIER.Collider {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    return this.world.createCollider(
+      RAPIER.ColliderDesc.heightfield(nrows, ncols, heights, { x: scaleX, y: 1, z: scaleZ }).setFriction(1.2),
+      body,
+    );
+  }
+
   addBox(x: number, y: number, z: number, hx: number, hy: number, hz: number, friction = 0.8): RAPIER.Collider {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z));
     return this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setFriction(friction), body);

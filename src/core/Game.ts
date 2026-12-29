@@ -55,6 +55,8 @@ export class Game {
   private ai: AIDriver[] = [];
   private race: RaceState | null = null;
   private aiRace: RaceState[] = [];
+  private stuckTime = 0;
+  private resetQueued = false;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
@@ -105,6 +107,9 @@ export class Game {
     ui.querySelector('#btn-cam')!.addEventListener('click', () => {
       this.camMode = ((this.camMode + 1) % 3) as CamMode;
     });
+    ui.querySelector('#btn-reset')!.addEventListener('click', () => {
+      this.resetQueued = true;
+    });
     const quality = ui.querySelector('#quality') as HTMLSelectElement;
     quality.value = this.save.quality;
     quality.addEventListener('change', () => {
@@ -152,6 +157,7 @@ export class Game {
     await this.audio.unlock();
     const mode = (this.hud.root.querySelector('#mode') as HTMLSelectElement).value as Mode;
     const mapId = (this.hud.root.querySelector('#map') as HTMLSelectElement).value as MapId;
+    this.input.keys.clear();
     this.mode = mode;
     this.mapId = mapId;
     this.qualityLevel = this.save.quality === 'auto' ? detectQuality() : this.save.quality;
@@ -287,14 +293,17 @@ export class Game {
   }
 
   private frame(): void {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const dt = Math.min(0.08, this.clock.getDelta());
     this.time += dt;
     const drive = this.input.sample();
     if (this.input.pausePressed) this.setPaused(!this.paused);
     if (this.input.cameraPressed) this.camMode = ((this.camMode + 1) % 3) as CamMode;
 
     if (this.running && !this.paused && this.physics && this.vehicle) {
-      if (this.input.resetPressed) this.vehicle.reset();
+      if (this.input.resetPressed || this.resetQueued) {
+        this.resetQueued = false;
+        this.resetCar();
+      }
       this.acc += dt;
       while (this.acc >= this.step) {
         this.vehicle.applyInput(drive, this.step);
@@ -312,6 +321,8 @@ export class Game {
       this.followSun();
       const kmh = this.vehicle.speed() * 3.6;
       this.hud.setSpeed(kmh, drive.throttle);
+      this.hud.setNitro(this.vehicle.nitro);
+      this.updateRecovery(dt, drive.throttle);
       const now = performance.now();
       if (this.race && this.vehicle) {
         const before = this.race.bestLap;
@@ -327,7 +338,7 @@ export class Game {
       this.weather.update(dt, this.vehicle.position(), cfg.rain);
       if (this.map) this.weather.applyWet(this.map.wetRoadMeshes, cfg.rain ? this.weather.wetness : 0);
       this.post?.applyMap(cfg, cfg.rain ? this.weather.wetness : 0);
-      this.audio.update(this.vehicle.speed(), drive.throttle, cfg.rain, drive.handbrake, cfg.night ? 0.015 : 0.025);
+      this.audio.update(this.vehicle.speed(), drive.throttle, cfg.rain, drive.handbrake, cfg.night ? 0.015 : 0.025, this.vehicle.boosting);
       this.drawMinimap();
     } else if (!this.running) {
       this.camera.position.set(18, 10, 18);
@@ -344,7 +355,8 @@ export class Game {
     const yaw = this.vehicle.yaw();
     const back = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const speed = Math.abs(this.vehicle.speed());
-    const targetFov = 58 + Math.min(16, speed * 0.42);
+    const nitroFov = this.vehicle.boosting ? 8 : 0;
+    const targetFov = 58 + Math.min(16, speed * 0.42) + nitroFov;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.camMode === 0 ? targetFov : 65, 1 - Math.pow(0.02, dt));
     this.camera.updateProjectionMatrix();
     if (this.camMode === 1) {
@@ -418,6 +430,38 @@ export class Game {
       ctx.arc(ax, ay, 3, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  private updateRecovery(dt: number, throttle: number): void {
+    if (!this.vehicle) return;
+    const flipped = this.vehicle.upright() < 0.45;
+    const pos = this.vehicle.position();
+    const fallen = pos.y < -3;
+    const slow = Math.abs(this.vehicle.speed()) < 1.4;
+    if ((flipped || fallen || (slow && throttle > 0.4)) && this.running) this.stuckTime += dt;
+    else this.stuckTime = Math.max(0, this.stuckTime - dt * 1.5);
+    this.hud.showReset(flipped || fallen || this.stuckTime > 1.6);
+  }
+
+  private resetCar(): void {
+    if (!this.vehicle || !this.map) return;
+    const pos = this.vehicle.position();
+    let best = this.map.racingLine[0];
+    let bestD = Infinity;
+    let bestI = 0;
+    this.map.racingLine.forEach((point, i) => {
+      const d = (point.x - pos.x) ** 2 + (point.z - pos.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = point;
+        bestI = i;
+      }
+    });
+    const next = this.map.racingLine[(bestI + 1) % this.map.racingLine.length];
+    const yaw = Math.atan2(next.x - best.x, next.z - best.z);
+    this.vehicle.reset({ x: best.x, y: best.y + 1.35, z: best.z, yaw });
+    this.stuckTime = 0;
+    this.hud.showReset(false);
   }
 
   private raceHud(): string {

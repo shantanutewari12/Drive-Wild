@@ -42,6 +42,7 @@ export class AIDriver {
       brake: corner && speed > 24 ? 0.4 : 0,
       steer,
       handbrake: false,
+      nitro: false,
     };
   }
 }
