@@ -215,7 +215,7 @@ export class Game {
 
     const stats = CARS[this.save.carId];
     const paint = PAINTS.find((p) => p.id === this.save.paintId)?.color ?? PAINTS[0].color;
-    const visual = assets.ready ? createGltfCar(paint, q.level === 'low') : createCarMesh(stats, paint);
+    const visual = assets.ready ? createGltfCar(stats.id, paint, q.level === 'low') : createCarMesh(stats, paint);
     this.scene.add(visual.root);
     this.vehicle = new Vehicle(this.physics.world, stats, visual, this.map.spawn);
     this.vehicle.syncVisual();
@@ -231,7 +231,7 @@ export class Game {
       for (let i = 0; i < 3; i++) {
         const aiStats = CARS[ids[(ids.indexOf(this.save.carId) + i + 1) % ids.length]];
         const aiPaint = PAINTS[(i + 2) % PAINTS.length].color;
-        const aiVisual = assets.ready ? createGltfCar(aiPaint, true) : createCarMesh(aiStats, aiPaint);
+        const aiVisual = assets.ready ? createGltfCar(aiStats.id, aiPaint, true) : createCarMesh(aiStats, aiPaint);
         this.scene.add(aiVisual.root);
         const spawn = {
           x: this.map.spawn.x - 4,

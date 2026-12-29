@@ -3,10 +3,27 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import type { CarId } from '../config/branding';
+
+export const CAR_MODELS: Record<CarId, { high: string; low: string }> = {
+  tharRoxx: { high: './assets/cars/offroad-4x4-lod0.glb', low: './assets/cars/offroad-4x4-lod1.glb' },
+  thar3: { high: './assets/cars/hatchback-lod0.glb', low: './assets/cars/hatchback-lod1.glb' },
+  scorpioN: { high: './assets/cars/military-lod0.glb', low: './assets/cars/military-lod1.glb' },
+  xuv700: { high: './assets/cars/suv-lod0.glb', low: './assets/cars/suv-lod1.glb' },
+  bolero: { high: './assets/cars/pickup-lod0.glb', low: './assets/cars/pickup-lod1.glb' },
+};
 
 export const JUNGLE_ASSETS = [
   './assets/cars/offroad-4x4-lod0.glb',
   './assets/cars/offroad-4x4-lod1.glb',
+  './assets/cars/hatchback-lod0.glb',
+  './assets/cars/hatchback-lod1.glb',
+  './assets/cars/military-lod0.glb',
+  './assets/cars/military-lod1.glb',
+  './assets/cars/suv-lod0.glb',
+  './assets/cars/suv-lod1.glb',
+  './assets/cars/pickup-lod0.glb',
+  './assets/cars/pickup-lod1.glb',
   './assets/hdri/rainforest_trail_1k.hdr',
   './assets/textures/mud_diff.jpg',
   './assets/textures/mud_nor.jpg',
@@ -52,8 +69,7 @@ export interface PbrSet {
 }
 
 class AssetLibrary {
-  carHigh: THREE.Group | null = null;
-  carLow: THREE.Group | null = null;
+  cars = new Map<CarId, { high: THREE.Group; low: THREE.Group }>();
   hdri: THREE.DataTexture | null = null;
   mud: PbrSet | null = null;
   forest: PbrSet | null = null;
@@ -87,8 +103,13 @@ class AssetLibrary {
       return map;
     };
 
-    this.carHigh = await loadGltf('./assets/cars/offroad-4x4-lod0.glb');
-    this.carLow = await loadGltf('./assets/cars/offroad-4x4-lod1.glb');
+    for (const id of Object.keys(CAR_MODELS) as CarId[]) {
+      const paths = CAR_MODELS[id];
+      this.cars.set(id, {
+        high: await loadGltf(paths.high),
+        low: await loadGltf(paths.low),
+      });
+    }
     this.hdri = await rgbe.loadAsync('./assets/hdri/rainforest_trail_1k.hdr');
     this.hdri.mapping = THREE.EquirectangularReflectionMapping;
     tick('Loaded rainforest sky');

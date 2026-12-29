@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assets } from '../assets/AssetLibrary';
+import type { CarId } from '../config/branding';
 import type { CarVisual } from './CarFactory';
 
 const WHEEL_ORDER = ['FL', 'FR', 'RL', 'RR'] as const;
@@ -29,13 +30,13 @@ function upgradeMaterials(root: THREE.Object3D, paint: number): THREE.MeshPhysic
           envMapIntensity: 1.4,
         });
       }
-      if (std.name?.includes('body')) {
+      if (isPaintMaterial(std.name)) {
         const physical = new THREE.MeshPhysicalMaterial({
           name: std.name,
-          map: std.map,
+          map: null,
           metalnessMap: std.metalnessMap,
           roughnessMap: std.roughnessMap,
-          color: tint.clone().lerp(new THREE.Color(0xffffff), 0.28),
+          color: tint.clone(),
           metalness: 0.35,
           roughness: 0.38,
           clearcoat: 1,
@@ -57,8 +58,14 @@ function upgradeMaterials(root: THREE.Object3D, paint: number): THREE.MeshPhysic
   return paintMats;
 }
 
-export function createGltfCar(paint: number, lowDetail: boolean): CarVisual {
-  const source = lowDetail ? assets.carLow : assets.carHigh;
+function isPaintMaterial(name: string | undefined): boolean {
+  if (!name) return false;
+  return name === 'paint' || name.startsWith('paint_body') || name.endsWith('_body0');
+}
+
+export function createGltfCar(carId: CarId, paint: number, lowDetail: boolean): CarVisual {
+  const pack = assets.cars.get(carId);
+  const source = pack ? (lowDetail ? pack.low : pack.high) : null;
   if (!source) throw new Error('Car model is not loaded');
   const root = new THREE.Group();
   const model = source.clone(true);
