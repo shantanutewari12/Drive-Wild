@@ -171,6 +171,10 @@ export function buildVillage(
     tree.scale.setScalar(scale);
     tree.position.set(x, -box.min.y * scale, z);
     tree.rotation.y = i * 0.7;
+    tree.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.castShadow = false;
+    });
     group.add(tree);
     stream.add(x, z, tree);
   }

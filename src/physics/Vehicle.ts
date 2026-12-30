@@ -326,7 +326,7 @@ export class Vehicle {
     const torque = this.stunt * this.stats.mass * (1.8 + Math.abs(input.steer) * 0.4 - pitch * this.stunt * 1.6);
     const axis = side.set(1, 0, 0).applyQuaternion(this.rot);
     this.body.applyTorqueImpulse({ x: axis.x * torque * dt, y: axis.y * torque * dt, z: axis.z * torque * dt }, true);
-    const lost = Math.abs(pitch) > 0.72 || (Math.abs(this.stunt) > 0.4 && v < 3.2) || Math.abs(input.steer) > 0.92;
+    const lost = Math.abs(pitch) > 0.95 || (Math.abs(this.stunt) > 0.55 && v < 2.2);
     if (lost) this.fallen = true;
   }
 
