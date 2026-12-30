@@ -8,6 +8,7 @@ export interface Actor {
   speed: number;
   flee: boolean;
   phase: number;
+  hitT?: number;
 }
 
 export function makePerson(color: number): THREE.Group {
@@ -56,5 +57,11 @@ export function updateActors(actors: Actor[], dt: number, car: THREE.Vector3, ti
     actor.root.position.set(actor.x, 0, actor.z);
     actor.root.rotation.y = actor.yaw;
     actor.root.position.y = Math.abs(Math.sin(time * 8 + actor.phase)) * (actor.flee ? 0.08 : 0.04);
+    if (actor.hitT && actor.hitT > 0) {
+      actor.hitT -= dt;
+      actor.root.rotation.z = Math.sin(actor.hitT * 18) * 0.45;
+    } else {
+      actor.root.rotation.z = 0;
+    }
   }
 }

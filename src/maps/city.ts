@@ -3,7 +3,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
-import type { BuiltMap } from './types';
+import type { BuiltMap, MapMover } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoadTexture, makeRoughness } from '../render/Textures';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 import { updateActors, type Actor } from '../world/Actors';
@@ -148,6 +148,34 @@ export function buildCity(
     lane.position.set(street.x, 0.028, street.z);
     lane.receiveShadow = true;
     group.add(lane);
+  }
+
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xe6d27a, roughness: 0.55 });
+  for (let i = -18; i <= 18; i++) {
+    if (Math.abs(i) < 2) continue;
+    const along = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.4), dashMat);
+    along.rotation.x = -Math.PI / 2;
+    along.position.set(0, 0.048, i * 8);
+    group.add(along);
+    const across = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.18), dashMat);
+    across.rotation.x = -Math.PI / 2;
+    across.position.set(i * 8, 0.048, 0);
+    group.add(across);
+  }
+
+  const crossMat = new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.7 });
+  for (const cross of [
+    { x: 0, z: 14, w: 10, d: 2.2 },
+    { x: 0, z: -14, w: 10, d: 2.2 },
+    { x: 14, z: 0, w: 2.2, d: 10 },
+    { x: -14, z: 0, w: 2.2, d: 10 },
+  ]) {
+    for (let i = -2; i <= 2; i++) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(cross.w > 4 ? 0.7 : cross.w, cross.d > 4 ? 0.7 : cross.d), crossMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(cross.x + (cross.w > 4 ? i * 1.5 : 0), 0.05, cross.z + (cross.d > 4 ? i * 1.5 : 0));
+      group.add(stripe);
+    }
   }
 
   const walkMat = new THREE.MeshStandardMaterial({
@@ -305,7 +333,13 @@ export function buildCity(
     const sign = fit('road-sign-street', 2.6);
     sign.position.set(x + 1.4, 0, z);
     group.add(sign);
-    signals.push({ lamps: [light], t: x + z });
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.8 }),
+    );
+    lamp.position.set(x, 3.4, z);
+    group.add(lamp);
+    signals.push({ lamps: [lamp], t: x + z });
   }
 
   const treeCount = quality.level === 'low' ? 28 : 48;
@@ -323,6 +357,7 @@ export function buildCity(
 
   const actors: Actor[] = [];
   const mixers: THREE.AnimationMixer[] = [];
+  const movers: MapMover[] = [];
   const peopleCount = quality.level === 'low' ? 6 : 8;
   for (let i = 0; i < peopleCount; i++) {
     const a = (i / peopleCount) * Math.PI * 2;
@@ -332,7 +367,22 @@ export function buildCity(
     made.root.position.set(x, 0, z);
     group.add(made.root);
     if (made.mixer) mixers.push(made.mixer);
-    actors.push({ root: made.root, x, z, yaw: a + Math.PI / 2, speed: 1.15, flee: false, phase: i });
+    const actor: Actor = { root: made.root, x, z, yaw: a + Math.PI / 2, speed: 1.15, flee: false, phase: i };
+    actors.push(actor);
+    const body = physics.addKinematic(x, 0.9, z, 0.32, 0.85, 0.32);
+    movers.push({
+      kind: 'person',
+      radius: 0.55,
+      x,
+      z,
+      body,
+      react: (awayX, awayZ, hard) => {
+        actor.flee = true;
+        actor.hitT = hard ? 0.8 : 0.35;
+        actor.yaw = Math.atan2(awayX, awayZ);
+        actor.speed = hard ? 3.2 : 1.8;
+      },
+    });
   }
 
   const basin = new THREE.Mesh(
@@ -368,14 +418,29 @@ export function buildCity(
     root.position.set(x, 0, z);
     root.rotation.y = i % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
     group.add(root);
-    traffic.push({ root, x, z, y: 0, yaw: root.rotation.y, speed: 7.5, phase: i, kind: 'traffic', radius: 200 });
+    const car = { root, x, z, y: 0, yaw: root.rotation.y, speed: 7.5, phase: i, kind: 'traffic' as const, radius: 200 };
+    traffic.push(car);
+    const body = physics.addKinematic(x, 0.7, z, 0.95, 0.65, 1.9);
+    movers.push({
+      kind: 'vehicle',
+      radius: 1.8,
+      x,
+      z,
+      body,
+      react: (_ax, _az, hard) => {
+        car.speed = hard ? 0 : Math.min(car.speed, 2.2);
+      },
+    });
   }
   for (let i = 0; i < (quality.level === 'low' ? 3 : 5); i++) {
     const root = parkedCar(paints[(i + 2) % paints.length]);
     const side = i % 2 === 0 ? 1 : -1;
-    root.position.set(-160 + i * 26, 0, side * 9.2);
+    const x = -160 + i * 26;
+    const z = side * 9.2;
+    root.position.set(x, 0, z);
     root.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     group.add(root);
+    physics.addBox(x, 0.7, z, 1.0, 0.7, 2.0);
   }
 
   addNaturalBounds(group, physics, new THREE.MeshStandardMaterial({ color: 0x2c3330, roughness: 0.9 }), 16);
@@ -406,12 +471,33 @@ export function buildCity(
     neonMeshes: [],
     minimapBounds: worldMinimap(),
     stream,
+    movers,
     update: (dt, car, time) => {
       stream.update(car);
       updateActors(actors, dt, car, time);
       for (const mixer of mixers) mixer.update(dt);
       updateCritters(traffic, dt, car, time, () => 0);
-      for (const signal of signals) signal.t += dt;
+      for (const signal of signals) {
+        signal.t += dt;
+        const lamp = signal.lamps[0] as THREE.Mesh;
+        const mat = lamp.material as THREE.MeshStandardMaterial;
+        const green = Math.floor(signal.t / 4) % 2 === 0;
+        mat.color.setHex(green ? 0x22c55e : 0xef4444);
+        mat.emissive.setHex(green ? 0x22c55e : 0xef4444);
+      }
+      actors.forEach((actor, i) => {
+        const mover = movers[i];
+        mover.x = actor.x;
+        mover.z = actor.z;
+        physics.moveKinematic(mover.body, actor.x, 0.9, actor.z, actor.yaw);
+      });
+      traffic.forEach((item, i) => {
+        const mover = movers[actors.length + i];
+        mover.x = item.x;
+        mover.z = item.z;
+        physics.moveKinematic(mover.body, item.x, 0.7, item.z, item.yaw);
+        if (item.speed < 7.5) item.speed = Math.min(7.5, item.speed + dt * 1.4);
+      });
       void time;
     },
   };

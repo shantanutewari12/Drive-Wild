@@ -24,6 +24,7 @@ import { bindTouchControls, viewportSize } from '../ui/TouchControls';
 import { Splashes } from '../fx/Splashes';
 import { Marks } from '../fx/Marks';
 import { clearWaters, updateWaters } from '../render/Water';
+import { followSky, makeHorizon, makeMenuSky, makeSkyDome } from '../render/Sky';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -67,6 +68,8 @@ export class Game {
   private slowFrames = 0;
   private pixelCap = 2;
   private skyEnv: THREE.Texture | null = null;
+  private skyDome: THREE.Object3D | null = null;
+  private horizon: THREE.Object3D | null = null;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
@@ -88,7 +91,10 @@ export class Game {
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 0.1, 720);
+    this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 0.1, 1600);
+    this.scene.background = new THREE.Color(0x79a7d4);
+    this.skyDome = makeMenuSky();
+    this.scene.add(this.skyDome);
     this.weather = new Weather(q);
     this.bindUi();
     this.fillGarage();
@@ -263,9 +269,14 @@ export class Game {
     const cfg = MAPS[this.mapId];
     const q = QUALITY[this.qualityLevel];
     this.physics = new PhysicsWorld(cfg.gravity);
-    this.camera.far = q.level === 'low' ? 460 : q.level === 'medium' ? 620 : 820;
+    this.camera.far = q.level === 'low' ? 1200 : 1600;
     this.camera.updateProjectionMatrix();
-    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, cfg.fogDensity) : new THREE.FogExp2(cfg.sky, 0.0016);
+    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, cfg.fogDensity) : null;
+    if (this.skyDome) this.scene.remove(this.skyDome);
+    if (this.horizon) this.scene.remove(this.horizon);
+    this.skyDome = makeSkyDome(this.mapId);
+    this.horizon = makeHorizon(this.mapId);
+    this.scene.add(this.skyDome, this.horizon);
     if (this.mapId === 'jungle' && assets.hdri) this.applyHdri(assets.hdri);
     else {
       this.scene.background = new THREE.Color(cfg.sky);
@@ -358,6 +369,15 @@ export class Game {
       this.scene.remove(this.sun.target);
     }
     if (this.hemi) this.scene.remove(this.hemi);
+    if (this.horizon) {
+      this.scene.remove(this.horizon);
+      this.horizon = null;
+    }
+    if (this.skyDome) this.scene.remove(this.skyDome);
+    this.skyDome = makeMenuSky();
+    this.scene.add(this.skyDome);
+    this.scene.background = new THREE.Color(0x79a7d4);
+    this.scene.fog = null;
     this.scene.environment = null;
     clearWaters();
     this.weather.dispose(this.scene);
@@ -443,6 +463,7 @@ export class Game {
         this.splashes.burst(this.vehicle.visual.root.position, 'dust', 12);
       }
       this.impactSpeed = Math.max(speedNow, this.impactSpeed - dt * 8);
+      this.hitMovers(speedNow);
       if (this.crashT < 0 && this.vehicle.stats.kind === 'bike' && ((this.impactSpeed > 12 && this.impactSpeed - speedNow > 8) || this.vehicle.fallen)) this.beginCrash();
       if (drive.horn) this.audio.horn(this.vehicle.stats.kind === 'bike');
       this.lastSpeed = speedNow;
@@ -475,8 +496,9 @@ export class Game {
       this.drawMinimap();
     } else if (!this.running) {
       this.camera.position.set(18, 10, 18);
-      this.camera.lookAt(0, 0, 0);
+      this.camera.lookAt(0, 4, 0);
     }
+    followSky(this.skyDome, this.camera);
 
     if (this.post && this.running) this.post.render(this.renderer, this.scene, this.camera, this.time);
     else this.renderer.render(this.scene, this.camera);
@@ -501,8 +523,22 @@ export class Game {
     this.onResize();
   }
 
+  private hitMovers(speed: number): void {
+    if (!this.map?.movers || !this.vehicle || this.crashT >= 0) return;
+    const pos = this.vehicle.position();
+    for (const mover of this.map.movers) {
+      const dx = mover.x - pos.x;
+      const dz = mover.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > mover.radius + 1.7) continue;
+      const away = dist > 0.05 ? 1 / dist : 1;
+      mover.react(dx * away, dz * away, speed > 4.5);
+      if (this.vehicle.stats.kind === 'bike' && speed > 6.2) this.beginCrash();
+    }
+  }
+
   private beginCrash(): void {
-    if (!this.vehicle?.visual.driver) return;
+    if (this.crashT >= 0 || !this.vehicle?.visual.driver) return;
     this.crashT = 0;
     this.vehicle.riderLocked = true;
     const rider = this.vehicle.visual.driver.root;
@@ -629,8 +665,8 @@ export class Game {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const env = pmrem.fromEquirectangular(hdri).texture;
     this.scene.environment = env;
-    this.scene.background = hdri;
-    this.scene.backgroundIntensity = 0.28;
+    this.scene.background = new THREE.Color(MAPS.jungle.sky);
+    this.scene.backgroundIntensity = 1;
     this.scene.environmentIntensity = 0.45;
     pmrem.dispose();
   }

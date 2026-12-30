@@ -12,7 +12,17 @@ export interface SurfaceSample {
   kind: SurfaceKind;
 }
 
+export interface MapMover {
+  kind: 'person' | 'vehicle';
+  radius: number;
+  x: number;
+  z: number;
+  body: import('@dimforge/rapier3d-compat').RigidBody;
+  react: (awayX: number, awayZ: number, hard: boolean) => void;
+}
+
 export interface BuiltMap {
+  movers?: MapMover[];
   group: THREE.Group;
   spawn: { x: number; y: number; z: number; yaw: number };
   checkpoints: THREE.Vector3[];

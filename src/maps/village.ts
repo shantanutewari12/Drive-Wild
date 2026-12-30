@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
-import type { BuiltMap } from './types';
+import type { BuiltMap, MapMover } from './types';
 import { makeAlbedo, makeMudTexture, makeNormalFromNoise, makeRoughness } from '../render/Textures';
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
@@ -139,13 +139,28 @@ export function buildVillage(
   }
 
   const actors: Actor[] = [];
+  const movers: MapMover[] = [];
   for (let i = 0; i < 14; i++) {
     const root = makePerson(0x6a4a2a);
     const x = 18 + (i % 4) * 6;
     const z = 22 + Math.floor(i / 4) * 8;
     root.position.set(x, 0, z);
     group.add(root);
-    actors.push({ root, x, z, yaw: i, speed: 0.9, flee: false, phase: i });
+    const actor: Actor = { root, x, z, yaw: i, speed: 0.9, flee: false, phase: i };
+    actors.push(actor);
+    const body = physics.addKinematic(x, 0.9, z, 0.32, 0.85, 0.32);
+    movers.push({
+      kind: 'person',
+      radius: 0.55,
+      x,
+      z,
+      body,
+      react: (awayX, awayZ, hard) => {
+        actor.flee = true;
+        actor.hitT = hard ? 0.8 : 0.35;
+        actor.yaw = Math.atan2(awayX, awayZ);
+      },
+    });
   }
   for (let i = 0; i < 12; i++) {
     const root = makeCow();
@@ -153,7 +168,21 @@ export function buildVillage(
     const z = 40 + (i % 3) * 5;
     root.position.set(x, 0, z);
     group.add(root);
-    actors.push({ root, x, z, yaw: 0.4, speed: 0.45, flee: false, phase: i + 3 });
+    const cow: Actor = { root, x, z, yaw: 0.4, speed: 0.45, flee: false, phase: i + 3 };
+    actors.push(cow);
+    const body = physics.addKinematic(x, 0.7, z, 0.85, 0.6, 0.45);
+    movers.push({
+      kind: 'vehicle',
+      radius: 1.1,
+      x,
+      z,
+      body,
+      react: (awayX, awayZ, hard) => {
+        cow.flee = true;
+        cow.hitT = hard ? 0.7 : 0.3;
+        cow.yaw = Math.atan2(awayX, awayZ);
+      },
+    });
   }
 
   const treeNames = ['CommonTree_1', 'CommonTree_2', 'PineTree_1'];
@@ -218,9 +247,17 @@ export function buildVillage(
       return { grip: 1, splash: 'none', kind: 'dirt' };
     },
     stream,
+    movers,
     update: (dt, car, time) => {
       stream.update(car);
       updateActors(actors, dt, car, time);
+      actors.forEach((actor, i) => {
+        const mover = movers[i];
+        mover.x = actor.x;
+        mover.z = actor.z;
+        const cow = i >= 14;
+        physics.moveKinematic(mover.body, actor.x, cow ? 0.7 : 0.9, actor.z, actor.yaw);
+      });
     },
   };
 }

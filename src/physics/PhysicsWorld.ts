@@ -33,6 +33,18 @@ export class PhysicsWorld {
     this.world.createCollider(RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(x, y + height / 2, z), this.scenery);
   }
 
+  /** A moving blocker. People and traffic use these so a bike cannot pass through them. */
+  addKinematic(x: number, y: number, z: number, hx: number, hy: number, hz: number): RAPIER.RigidBody {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z));
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz), body);
+    return body;
+  }
+
+  moveKinematic(body: RAPIER.RigidBody, x: number, y: number, z: number, yaw: number): void {
+    body.setNextKinematicTranslation({ x, y, z });
+    body.setNextKinematicRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
+  }
+
   /** Height of the first solid surface below a point, or null when there is nothing under it. */
   groundBelow(x: number, y: number, z: number): number | null {
     const hit = this.world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), 500, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
