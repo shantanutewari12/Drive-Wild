@@ -21,6 +21,14 @@ export function addPlanarReflection(
   });
   reflector.rotation.x = -Math.PI / 2;
   reflector.position.set(x, y, z);
+  const draw = reflector.onBeforeRender;
+  const skip = quality.level === 'low' ? 6 : quality.level === 'medium' ? 4 : 2;
+  let frame = 0;
+  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    frame++;
+    if (frame % skip !== 0) return;
+    draw.call(this, renderer, scene, camera, geometry, material, group);
+  };
   parent.add(reflector);
   return reflector;
 }

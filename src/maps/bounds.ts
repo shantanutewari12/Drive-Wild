@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 
-export const WORLD_HALF = 240;
-export const PLAY_HALF = 208;
+export const WORLD_HALF = 420;
+export const PLAY_HALF = 372;
 export const WORLD_SIZE = WORLD_HALF * 2;
 
-export function edgeRise(x: number, z: number, peak = 18): number {
+export function edgeRise(x: number, z: number, peak = 22): number {
   const d = Math.max(Math.abs(x), Math.abs(z));
   if (d <= PLAY_HALF) return 0;
   const t = Math.min(1, (d - PLAY_HALF) / (WORLD_HALF - PLAY_HALF));
@@ -15,7 +15,7 @@ export function edgeRise(x: number, z: number, peak = 18): number {
 export function addSafetyWalls(physics: PhysicsWorld, groundY = 0): void {
   const half = WORLD_HALF + 1;
   const thick = 3.2;
-  const hy = 16;
+  const hy = 18;
   const y = groundY + hy;
   physics.addBox(0, y, half, WORLD_HALF + 10, hy, thick);
   physics.addBox(0, y, -half, WORLD_HALF + 10, hy, thick);
@@ -24,7 +24,7 @@ export function addSafetyWalls(physics: PhysicsWorld, groundY = 0): void {
 }
 
 function ridgeGeometry(peak: number, segs: number): THREE.PlaneGeometry {
-  const size = WORLD_SIZE + 20;
+  const size = WORLD_SIZE + 24;
   const geo = new THREE.PlaneGeometry(size, size, segs, segs);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -32,7 +32,6 @@ function ridgeGeometry(peak: number, segs: number): THREE.PlaneGeometry {
     const rise = edgeRise(pos.getX(i), pos.getZ(i), peak);
     pos.setY(i, rise > 0.02 ? rise : -2.4);
   }
-  // Keep only the hills themselves, so there is no hidden floor under the map.
   const index = Array.from(geo.index!.array);
   const hills: number[] = [];
   for (let i = 0; i < index.length; i += 3) {
@@ -48,9 +47,9 @@ export function addNaturalBounds(
   group: THREE.Group,
   physics: PhysicsWorld,
   material: THREE.Material,
-  peak = 18,
+  peak = 22,
 ): void {
-  const geo = ridgeGeometry(peak, 56);
+  const geo = ridgeGeometry(peak, 48);
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   group.add(mesh);

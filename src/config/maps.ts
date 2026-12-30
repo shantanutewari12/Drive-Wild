@@ -1,4 +1,4 @@
-export type MapId = 'test' | 'jungle' | 'city' | 'village' | 'moon';
+export type MapId = 'jungle' | 'city' | 'village' | 'moon';
 
 export interface MapConfig {
   id: MapId;
@@ -18,22 +18,6 @@ export interface MapConfig {
 }
 
 export const MAPS: Record<MapId, MapConfig> = {
-  test: {
-    id: 'test',
-    name: 'Test Track',
-    gravity: -9.81,
-    rain: false,
-    fog: true,
-    night: false,
-    sky: 0x8fb4d4,
-    fogColor: 0xb7c9d6,
-    fogDensity: 0.008,
-    ambient: 0.7,
-    sunColor: 0xfff2d6,
-    sunIntensity: 2.2,
-    grade: { lift: [0.0, 0.0, 0.02], gamma: [1, 1, 1], gain: [1.02, 1.0, 0.98], saturation: 1.05 },
-    laps: 3,
-  },
   jungle: {
     id: 'jungle',
     name: 'Jungle',
@@ -43,7 +27,7 @@ export const MAPS: Record<MapId, MapConfig> = {
     night: false,
     sky: 0x6d8a62,
     fogColor: 0x7a9170,
-    fogDensity: 0.011,
+    fogDensity: 0.0042,
     ambient: 0.45,
     sunColor: 0xfff1d2,
     sunIntensity: 2.1,
@@ -59,7 +43,7 @@ export const MAPS: Record<MapId, MapConfig> = {
     night: true,
     sky: 0x070814,
     fogColor: 0x14182a,
-    fogDensity: 0.006,
+    fogDensity: 0.0032,
     ambient: 0.62,
     sunColor: 0xb7c4ee,
     sunIntensity: 1.15,
@@ -75,7 +59,7 @@ export const MAPS: Record<MapId, MapConfig> = {
     night: false,
     sky: 0xc9b48a,
     fogColor: 0xd2c2a0,
-    fogDensity: 0.012,
+    fogDensity: 0.004,
     ambient: 0.65,
     sunColor: 0xffe0a8,
     sunIntensity: 2.0,

@@ -50,7 +50,7 @@ const FogShader = {
         return;
       }
       float depth = linearDepth(texture2D(tDepth, vUv).x);
-      float dist = clamp(depth / 180.0, 0.0, 1.0);
+      float dist = clamp(depth / 420.0, 0.0, 1.0);
       float heightFactor = clamp(1.0 - vUv.y * 0.65, 0.15, 1.0);
       float march = 0.0;
       float n = max(steps, 4.0);
@@ -169,7 +169,7 @@ export class PostFX {
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: QualitySettings) {
     this.quality = quality;
     this.renderer = renderer;
-    this.depthScale = quality.level === 'low' ? 0.5 : 1;
+    this.depthScale = quality.level === 'low' ? 0.28 : quality.level === 'medium' ? 0.4 : 0.5;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const dw = Math.max(1, Math.floor(size.x * this.depthScale));
     const dh = Math.max(1, Math.floor(size.y * this.depthScale));
@@ -181,7 +181,8 @@ export class PostFX {
     this.aoPass.uniforms.cameraFar.value = camera.far;
     this.aoPass.uniforms.tDepth.value = this.depthTarget.depthTexture;
     this.aoPass.uniforms.samples.value = quality.aoSamples;
-    this.aoPass.enabled = quality.ao;
+    this.aoPass.enabled = false;
+    void quality.ao;
     this.composer.addPass(this.aoPass);
     this.bloom = new UnrealBloomPass(renderer.getSize(new THREE.Vector2()), quality.bloomStrength * 0.55, quality.bloomRadius, 0.92);
     this.bloom.enabled = quality.bloom;
@@ -214,11 +215,14 @@ export class PostFX {
     this.depthTarget.setSize(Math.max(1, Math.floor(size.x * this.depthScale)), Math.max(1, Math.floor(size.y * this.depthScale)));
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, time: number): void {
+  render(_renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera, time: number): void {
     this.fogPass.uniforms.time.value = time;
-    renderer.setRenderTarget(this.depthTarget);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
+    const far = (camera as THREE.PerspectiveCamera).far;
+    this.fogPass.uniforms.cameraFar.value = far;
+    this.aoPass.uniforms.cameraFar.value = far;
+    // A second full scene render for depth doubled the frame cost, so distance fog comes from the scene fog.
+    this.aoPass.enabled = false;
+    this.fogPass.uniforms.enabled.value = 0;
     this.composer.render();
   }
 

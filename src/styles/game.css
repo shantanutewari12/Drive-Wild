@@ -87,6 +87,10 @@ button.primary { width: 100%; background: var(--accent); border: 0; font-weight:
   background: #d4651a; border: 0; font-weight: 800; min-height: 44px; padding: 10px 16px; pointer-events: auto;
 }
 body.is-touch .reset-desk { display: none; }
+.skip-btn {
+  position: absolute; left: 50%; top: calc(58px + var(--safe-top)); transform: translateX(-50%);
+  background: #d4651a; border: 0; font-weight: 800; min-height: 44px; padding: 10px 18px; z-index: 5;
+}
 
 .touch { position: absolute; inset: 0; pointer-events: none; }
 .touch button { pointer-events: auto; touch-action: none; user-select: none; }

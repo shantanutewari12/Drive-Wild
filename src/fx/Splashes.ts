@@ -19,7 +19,7 @@ export class Splashes {
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     const mat = new THREE.PointsMaterial({
       color: 0xcbb89a,
-      size: 0.55,
+      size: 0.16,
       transparent: true,
       opacity: 0.85,
       depthWrite: false,
@@ -30,11 +30,11 @@ export class Splashes {
 
   burst(origin: THREE.Vector3, kind: SplashKind, speed: number): void {
     if (kind === 'none' || speed < 2) return;
-    const n = kind === 'dust' ? 5 : 10;
     const mat = this.points.material as THREE.PointsMaterial;
     mat.color.set(kind === 'water' ? 0x9fd4ea : kind === 'dust' ? 0xb7b1a6 : 0x6b4a2c);
-    mat.size = kind === 'dust' ? 0.62 : 0.48;
-    for (let i = 0; i < n; i++) {
+    mat.size = kind === 'dust' ? 0.14 : 0.12;
+    const count = kind === 'dust' ? 3 : 5;
+    for (let i = 0; i < count; i++) {
       const idx = this.cursor++ % this.count;
       this.positions[idx * 3] = origin.x + (Math.random() - 0.5) * 1.4;
       this.positions[idx * 3 + 1] = origin.y + 0.15;

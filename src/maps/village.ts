@@ -48,10 +48,10 @@ export function buildVillage(
   const hutMat = new THREE.MeshStandardMaterial({ color: 0xb08958, roughness: 0.85, metalness: 0.04 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x6a3a22, roughness: 0.8 });
   const stream = new ChunkStreamer(streamRadius(quality.level));
-  const hutCount = quality.level === 'low' ? 18 : 28;
+  const hutCount = quality.level === 'low' ? 28 : 42;
   for (let i = 0; i < hutCount; i++) {
     const a = (i / hutCount) * Math.PI * 2 + 0.2;
-    const r = 52 + (i % 4) * 38;
+    const r = 58 + (i % 6) * 48;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r * 0.92;
     if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 30) continue;
@@ -99,14 +99,15 @@ export function buildVillage(
       dummy.updateMatrix();
       crops.setMatrixAt(i, dummy.matrix);
     }
+    crops.computeBoundingSphere();
     group.add(crops);
     stream.add(ox, oz, crops);
   }
 
   const dirtMat = new THREE.MeshStandardMaterial({ map: makeMudTexture(), roughness: 0.92 });
   for (const roadDef of [
-    { x: 0, z: 0, w: 8, d: 180 },
-    { x: 0, z: 0, w: 180, d: 8 },
+    { x: 0, z: 0, w: 8, d: 680 },
+    { x: 0, z: 0, w: 680, d: 8 },
   ]) {
     const path = new THREE.Mesh(new THREE.PlaneGeometry(roadDef.w, roadDef.d), dirtMat);
     path.rotation.x = -Math.PI / 2;
@@ -118,6 +119,8 @@ export function buildVillage(
   const ponds = [
     { x: 70, z: -40 },
     { x: -64, z: 58 },
+    { x: 140, z: 96 },
+    { x: -150, z: -88 },
   ];
   for (const pond of ponds) {
     const water = new THREE.Mesh(new THREE.CircleGeometry(7, 18), pondMat);
@@ -129,9 +132,15 @@ export function buildVillage(
   well2.position.set(48, 0.7, 36);
   group.add(well2);
   physics.addPost(48, 0, 36, 1.6, 1.4);
+  for (const spot of [{ x: -90, z: 70 }, { x: 120, z: -110 }, { x: -130, z: -40 }]) {
+    const extra = well.clone();
+    extra.position.set(spot.x, 0.7, spot.z);
+    group.add(extra);
+    physics.addPost(spot.x, 0, spot.z, 1.6, 1.4);
+  }
 
   const actors: Actor[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 14; i++) {
     const root = makePerson(0x6a4a2a);
     const x = 18 + (i % 4) * 6;
     const z = 22 + Math.floor(i / 4) * 8;
@@ -139,7 +148,7 @@ export function buildVillage(
     group.add(root);
     actors.push({ root, x, z, yaw: i, speed: 0.9, flee: false, phase: i });
   }
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     const root = makeCow();
     const x = -30 - i * 4;
     const z = 40 + (i % 3) * 5;

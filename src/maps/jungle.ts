@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
@@ -7,6 +8,7 @@ import { assets, cloneModel } from '../assets/AssetLibrary';
 import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addSafetyWalls, edgeRise, worldMinimap } from './bounds';
 import { ChunkStreamer, cellKey, streamRadius } from '../world/Chunks';
+import { makeBird, makeDeer, makeElephant, makeMonkey, updateCritters, type Critter } from '../world/Critters';
 
 const SIZE = WORLD_SIZE;
 const ROAD_HALF = 5.4;
@@ -61,7 +63,7 @@ const CLEARINGS = [
 ];
 
 function inRiver(x: number, z: number): boolean {
-  return Math.abs(z - RIVER_Z) < 6.5 && x > -170 && x < 170;
+  return Math.abs(z - RIVER_Z) < 7.2 && Math.abs(x) < WORLD_HALF - 24;
 }
 
 function inMud(x: number, z: number): boolean {
@@ -141,14 +143,14 @@ export function jungleHeight(samples: TrackSample[], x: number, z: number): numb
   }
   if (near.dist > ROAD_HALF + 2) {
     const across = 1 - THREE.MathUtils.smoothstep(Math.abs(z - RIVER_Z), 3.2, 8);
-    const along = 1 - THREE.MathUtils.smoothstep(Math.abs(x), 150, 175);
+    const along = 1 - THREE.MathUtils.smoothstep(Math.abs(x), WORLD_HALF - 50, WORLD_HALF - 24);
     y -= 2.6 * across * along;
   }
   return y + edgeRise(x, z, 22);
 }
 
 function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
-  const seg = quality.level === 'low' ? 140 : quality.level === 'medium' ? 180 : 220;
+  const seg = quality.level === 'low' ? 96 : quality.level === 'medium' ? 128 : 160;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -232,7 +234,7 @@ function preparePrototype(name: string, height: number): THREE.Object3D {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const next = mats.map((mat) => {
@@ -251,6 +253,25 @@ function preparePrototype(name: string, height: number): THREE.Object3D {
   return root;
 }
 
+function bakePrototype(root: THREE.Object3D): THREE.Mesh {
+  root.updateMatrixWorld(true);
+  const geos: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geo = mesh.geometry.clone();
+    geo.applyMatrix4(mesh.matrixWorld);
+    geos.push(geo);
+    materials.push(Array.isArray(mesh.material) ? mesh.material[0] : mesh.material);
+  });
+  const merged = geos.length ? mergeGeometries(geos, true) : null;
+  const baked = new THREE.Mesh(merged ?? geos[0] ?? new THREE.BoxGeometry(1, 2, 1), merged ? materials : materials[0] ?? new THREE.MeshStandardMaterial({ color: 0x3d5a32 }));
+  baked.castShadow = false;
+  baked.receiveShadow = true;
+  return baked;
+}
+
 function instancePrototype(
   proto: THREE.Object3D,
   spots: { x: number; y: number; z: number; rot: number; scale: number }[],
@@ -262,7 +283,8 @@ function instancePrototype(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, spots.length);
-    inst.castShadow = shadows;
+    inst.castShadow = false;
+    void shadows;
     inst.receiveShadow = true;
     const dummy = new THREE.Object3D();
     spots.forEach((spot, i) => {
@@ -274,6 +296,7 @@ function instancePrototype(
       inst.setMatrixAt(i, matrix);
     });
     inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
     group.add(inst);
   });
   return group;
@@ -316,7 +339,6 @@ export function buildJungle(
     puddle.position.set(x, y, z);
     group.add(puddle);
     waterMeshes.push(puddle);
-    addPlanarReflection(group, 3.4, 3.4, x, y + 0.015, z, quality, 0x6f8d86);
   }
 
   const rand = rng(42);
@@ -325,9 +347,9 @@ export function buildJungle(
   const grassNames = ['Grass', 'Grass_2', 'Flowers'];
   const rockNames = ['Rock_1', 'Rock_3', 'Rock_5', 'Rock_Moss_2', 'Rock_Moss_4', 'TreeStump_Moss', 'WoodLog_Moss'];
 
-  const treeCount = quality.level === 'low' ? 180 : quality.level === 'medium' ? 320 : 460;
+  const treeCount = quality.level === 'low' ? 220 : quality.level === 'medium' ? 320 : 400;
   const bushCount = quality.level === 'low' ? 90 : 170;
-  const grassCount = quality.level === 'low' ? 160 : quality.level === 'medium' ? 280 : 420;
+  const grassCount = quality.level === 'low' ? 120 : quality.level === 'medium' ? 200 : 280;
   const rockCount = quality.level === 'low' ? 48 : 90;
 
   const scatter = (count: number, minR: number, maxR: number, scaleJitter: number) => {
@@ -376,22 +398,22 @@ export function buildJungle(
   treeNames.forEach((name, i) => {
     const spots = treeSpots.filter((_, idx) => idx % treeNames.length === i);
     if (!spots.length) return;
-    addStreamed(spots, preparePrototype(name, 9.5), quality.shadows);
+    addStreamed(spots, bakePrototype(preparePrototype(name, 9.5)), quality.shadows);
   });
   bushNames.forEach((name, i) => {
     const spots = scatter(Math.ceil(bushCount / bushNames.length), ROAD_HALF + 1.6, WORLD_HALF * 2, 0.5).filter((_, idx) => idx % 1 === 0);
     void i;
-    addStreamed(spots, preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8), quality.shadows);
+    addStreamed(spots, bakePrototype(preparePrototype(name, name.startsWith('Plant') ? 1.1 : 1.8)), quality.shadows);
   });
   grassNames.forEach((name) => {
     const spots = scatter(Math.ceil(grassCount / grassNames.length), ROAD_HALF + 0.8, 16, 0.6);
-    group.add(instancePrototype(preparePrototype(name, name === 'Flowers' ? 0.55 : 0.7), spots, false));
+    group.add(instancePrototype(bakePrototype(preparePrototype(name, name === 'Flowers' ? 0.55 : 0.7)), spots, false));
   });
   rockNames.forEach((name, i) => {
     const spots = scatter(Math.ceil(rockCount / rockNames.length), ROAD_HALF + 2.2, WORLD_HALF * 2, 0.7);
     void i;
     const h = name.startsWith('Wood') || name.startsWith('Tree') ? 0.7 : 1.3;
-    addStreamed(spots, preparePrototype(name, h), quality.shadows);
+    addStreamed(spots, bakePrototype(preparePrototype(name, h)), quality.shadows);
   });
   stream.update(new THREE.Vector3(samples[0].x, 0, samples[0].z));
 
@@ -422,12 +444,12 @@ export function buildJungle(
     opacity: 0.72,
   });
   const riverY = jungleHeight(samples, 24, RIVER_Z) + 0.55;
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(340, 14), waterMat);
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(760, 16), waterMat);
   river.rotation.x = -Math.PI / 2;
   river.position.set(0, riverY, RIVER_Z);
   group.add(river);
   waterMeshes.push(river);
-  addPlanarReflection(group, 18, 8, 0, riverY + 0.03, RIVER_Z, quality, 0x6f8d86);
+  if (quality.reflections && quality.level === 'high') addPlanarReflection(group, 14, 6, 0, riverY + 0.03, RIVER_Z, quality, 0x6f8d86);
 
   const bridgeY = riverY + 1.15;
   const bridge = new THREE.Mesh(
@@ -472,6 +494,26 @@ export function buildJungle(
     group.add(mud);
   }
 
+  const critters: Critter[] = [];
+  const addCritter = (root: THREE.Group, x: number, z: number, kind: Critter['kind'], speed: number, y = 0) => {
+    const gy = kind === 'bird' ? jungleHeight(samples, x, z) + 7 + y : jungleHeight(samples, x, z);
+    root.position.set(x, gy, z);
+    group.add(root);
+    critters.push({ root, x, z, y: gy, yaw: x * 0.01, speed, phase: critters.length, kind, radius: 40 });
+  };
+  for (let i = 0; i < (quality.level === 'low' ? 4 : 8); i++) addCritter(makeDeer(), -40 + i * 18, -90 - (i % 3) * 12, 'ground', 1.3);
+  for (let i = 0; i < (quality.level === 'low' ? 2 : 4); i++) addCritter(makeElephant(), 110 + i * 16, 120, 'ground', 0.7);
+  for (let i = 0; i < (quality.level === 'low' ? 3 : 6); i++) addCritter(makeMonkey(), -120, 40 + i * 10, 'ground', 1.1);
+  for (let i = 0; i < (quality.level === 'low' ? 6 : 12); i++) addCritter(makeBird(i % 2 ? 0xc45c26 : 0x2a6f4e), -20 + i * 8, 10, 'bird', 0.8, i * 0.3);
+  const pond = new THREE.Mesh(
+    new THREE.CircleGeometry(11, 20),
+    new THREE.MeshStandardMaterial({ color: 0x2d6670, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.82 }),
+  );
+  pond.rotation.x = -Math.PI / 2;
+  pond.position.set(-90, jungleHeight(samples, -90, -50) + 0.08, -50);
+  group.add(pond);
+  waterMeshes.push(pond);
+
   const racingLine = samples.map((s) => new THREE.Vector3(s.x, s.y + 0.4, s.z));
   const checkpoints = [0, 24, 48, 72].map((i) => racingLine[i].clone());
   const spawnSample = samples[0];
@@ -492,5 +534,9 @@ export function buildJungle(
       return { grip: 1, splash: 'none', kind: 'dirt' };
     },
     stream,
+    update: (dt, car, time) => {
+      stream.update(car);
+      updateCritters(critters, dt, car, time, (x, z) => jungleHeight(samples, x, z));
+    },
   };
 }

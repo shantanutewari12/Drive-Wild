@@ -50,6 +50,7 @@ export class HUD {
           </div>
         </div>
         <button id="btn-reset-desk" class="reset-desk hidden" type="button">Reset car</button>
+        <button id="btn-skip" class="skip-btn hidden" type="button">Skip</button>
       </div>
       <div id="menu" class="panel">
         <h1>Drive Wild</h1>
@@ -64,7 +65,6 @@ export class HUD {
           </label>
           <label>Map
             <select id="map">
-              <option value="test">Test Track</option>
               <option value="jungle">Jungle</option>
               <option value="city">City</option>
               <option value="village">Village</option>

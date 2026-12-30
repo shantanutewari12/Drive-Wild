@@ -25,6 +25,7 @@ export class Vehicle {
   nitro = 1;
   boosting = false;
   sliding = false;
+  riderLocked = false;
 
   private readonly spawn: Pose;
   private readonly inertia: THREE.Vector3;
@@ -217,7 +218,7 @@ export class Vehicle {
       const angle = (this.steer / this.stats.steer) * 1.9;
       steeringWheel.node.quaternion.copy(steeringWheel.base).multiply(turn.setFromAxisAngle(steeringWheel.axis, angle));
     }
-    driver?.update();
+    if (!this.riderLocked) driver?.update();
     this.visual.flames.update(this.boosting);
   }
 

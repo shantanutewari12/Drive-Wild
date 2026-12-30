@@ -4,9 +4,9 @@ import type { MapConfig } from '../config/maps';
 import type { QualitySettings } from '../config/quality';
 import type { BuiltMap } from './types';
 import { makeAlbedo, makeNormalFromNoise, makeRoadTexture, makeRoughness } from '../render/Textures';
-import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 import { makePerson, updateActors, type Actor } from '../world/Actors';
+import { makeTrafficCar, updateCritters, type Critter } from '../world/Critters';
 import { ChunkStreamer, streamRadius } from '../world/Chunks';
 
 const FLYOVER_Z = 78;
@@ -40,22 +40,33 @@ export function buildCity(
   road.position.y = 0.03;
   road.receiveShadow = true;
   group.add(road);
-  addPlanarReflection(group, 20, 12, 39, 0.06, 0, quality, 0x334455);
+  const streetMat = new THREE.MeshStandardMaterial({ map: makeRoadTexture(), roughness: 0.55, metalness: 0.12 });
+  for (const street of [
+    { x: 0, z: 0, w: 10, d: 720 },
+    { x: 0, z: 0, w: 720, d: 10 },
+    { x: 0, z: 120, w: 640, d: 8 },
+    { x: -120, z: 0, w: 8, d: 640 },
+  ]) {
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(street.w, street.d), streetMat);
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set(street.x, 0.025, street.z);
+    group.add(lane);
+  }
 
   const stream = new ChunkStreamer(streamRadius(quality.level));
-  const buildingCount = quality.level === 'low' ? 70 : quality.level === 'medium' ? 110 : 150;
+  const buildingCount = quality.level === 'low' ? 120 : quality.level === 'medium' ? 180 : 240;
   const neonMeshes: THREE.Mesh[] = [];
   const neonColors = [0xff2bd6, 0x2bfff2, 0xffee55, 0x7a5cff];
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x6d7688,
-    roughness: 0.58,
-    metalness: 0.18,
-    emissive: 0x1c2433,
-    emissiveIntensity: 0.55,
+    color: 0x8d97aa,
+    roughness: 0.52,
+    metalness: 0.22,
+    emissive: 0x243044,
+    emissiveIntensity: 0.7,
   });
-  let placed = 0;
-  for (let gx = -7; gx <= 7 && placed < buildingCount; gx++) {
-    for (let gz = -7; gz <= 7 && placed < buildingCount; gz++) {
+  const spots: { x: number; z: number; w: number; h: number; neon: number }[] = [];
+  for (let gx = -14; gx <= 14 && spots.length < buildingCount; gx++) {
+    for (let gz = -14; gz <= 14 && spots.length < buildingCount; gz++) {
       if (gx === 0 && gz === 0) continue;
       const x = gx * 26 + ((gz * 13) % 5) - 2;
       const z = gz * 26 + ((gx * 7) % 5) - 2;
@@ -63,55 +74,67 @@ export function buildCity(
       if (ring > 28 && ring < 54) continue;
       if (Math.abs(z - FLYOVER_Z) < 14 && Math.abs(x) < 84) continue;
       if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 28) continue;
-      const h = 10 + ((gx * 3 + gz * 5 + 20) % 9) * 3.4;
+      const tower = (gx + gz + 28) % 7 === 0;
+      const h = tower ? 28 + ((gx * 5 + gz) % 5) * 6 : 8 + ((gx * 3 + gz * 5 + 20) % 8) * 2.6;
       const w = 7 + ((gx + gz + 8) % 4);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bodyMat);
-      b.position.set(x, h / 2, z);
-      b.castShadow = quality.shadows;
-      group.add(b);
-      stream.add(x, z, b);
+      spots.push({ x, z, w, h, neon: neonColors[spots.length % neonColors.length] });
       physics.addBox(x, h / 2, z, w / 2, h / 2, w / 2);
-
-      const neon = new THREE.Mesh(
-        new THREE.BoxGeometry(w * 0.8, 0.4, 0.2),
-        new THREE.MeshStandardMaterial({
-          color: neonColors[placed % neonColors.length],
-          emissive: neonColors[placed % neonColors.length],
-          emissiveIntensity: 3.2,
-        }),
-      );
-      neon.position.set(x, h * 0.7, z + w / 2 + 0.12);
-      group.add(neon);
-      stream.add(x, z, neon);
-      neonMeshes.push(neon);
-      placed++;
     }
   }
+  const unit = new THREE.BoxGeometry(1, 1, 1);
+  const neonMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2.4 });
+  const buildings = new THREE.InstancedMesh(unit, bodyMat, spots.length);
+  const neons = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.4, 0.2), neonMat, spots.length);
+  const dummyBuild = new THREE.Object3D();
+  const color = new THREE.Color();
+  spots.forEach((spot, i) => {
+    dummyBuild.position.set(spot.x, spot.h / 2, spot.z);
+    dummyBuild.scale.set(spot.w, spot.h, spot.w);
+    dummyBuild.updateMatrix();
+    buildings.setMatrixAt(i, dummyBuild.matrix);
+    dummyBuild.position.set(spot.x, spot.h * 0.7, spot.z + spot.w / 2 + 0.12);
+    dummyBuild.scale.set(spot.w * 0.8, 1, 1);
+    dummyBuild.updateMatrix();
+    neons.setMatrixAt(i, dummyBuild.matrix);
+    neons.setColorAt(i, color.setHex(spot.neon));
+  });
+  buildings.instanceMatrix.needsUpdate = true;
+  neons.instanceMatrix.needsUpdate = true;
+  if (neons.instanceColor) neons.instanceColor.needsUpdate = true;
+  buildings.castShadow = false;
+  buildings.receiveShadow = true;
+  buildings.computeBoundingSphere();
+  neons.computeBoundingSphere();
+  group.add(buildings, neons);
 
-  const lampCount = quality.level === 'low' ? 18 : 32;
+  const lampCount = quality.level === 'low' ? 28 : 48;
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5, 6);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.8, roughness: 0.3 });
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < lampCount; i++) {
-    const a = (i / lampCount) * Math.PI * 2;
+    const alongStreet = i >= lampCount / 2;
+    const a = (i / (lampCount / 2)) * Math.PI * 2;
     const r = 48 + (i % 3) * 36;
-    dummy.position.set(Math.cos(a) * r, 2.5, Math.sin(a) * r);
+    const x = alongStreet ? ((i % 2 === 0 ? 7 : -7) + ((i * 37) % 280) - 140) : Math.cos(a) * r;
+    const z = alongStreet ? (i % 2 === 0 ? ((i * 53) % 280) - 140 : 7) : Math.sin(a) * r;
+    dummy.position.set(x, 2.5, z);
     dummy.updateMatrix();
     poles.setMatrixAt(i, dummy.matrix);
     const bulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.18, 8, 8),
       new THREE.MeshStandardMaterial({ color: 0xffe6b0, emissive: 0xffcc77, emissiveIntensity: 4 }),
     );
-    bulb.position.set(Math.cos(a) * r, 5.1, Math.sin(a) * r);
+    bulb.position.set(x, 5.1, z);
     group.add(bulb);
     neonMeshes.push(bulb);
-    if (quality.level !== 'low' && i % 2 === 0) {
-      const light = new THREE.PointLight(0xffcc88, 8, 22);
+    if (quality.level === 'high' && i % 8 === 0) {
+      const light = new THREE.PointLight(0xffcc88, 6, 18);
       light.position.copy(bulb.position);
       group.add(light);
     }
   }
+  poles.computeBoundingSphere();
   group.add(poles);
 
   const walkMat = new THREE.MeshStandardMaterial({ color: 0x8a8680, roughness: 0.9 });
@@ -206,6 +229,32 @@ export function buildCity(
     actors.push({ root, x, z, yaw: a, speed: 1.1, flee: false, phase: i });
   }
 
+  const park = new THREE.Mesh(
+    new THREE.CircleGeometry(16, 20),
+    new THREE.MeshStandardMaterial({ color: 0x2f6a3a, roughness: 0.9 }),
+  );
+  park.rotation.x = -Math.PI / 2;
+  park.position.set(-78, 0.04, 72);
+  group.add(park);
+  const bridge = new THREE.Mesh(
+    new THREE.BoxGeometry(18, 0.45, 8),
+    new THREE.MeshStandardMaterial({ color: 0x5c616c, roughness: 0.55, metalness: 0.2 }),
+  );
+  bridge.position.set(96, 2.4, -40);
+  group.add(bridge);
+  physics.addBox(96, 2.4, -40, 9, 0.22, 4);
+
+  const traffic: Critter[] = [];
+  const carCount = quality.level === 'low' ? 6 : 12;
+  for (let i = 0; i < carCount; i++) {
+    const root = makeTrafficCar([0xcfd6de, 0x8a2a2a, 0x1e3f78, 0xd8c36a][i % 4]);
+    const x = -180 + i * 28;
+    const z = i % 2 === 0 ? 18 : -18;
+    root.position.set(x, 0, z);
+    group.add(root);
+    traffic.push({ root, x, z, y: 0, yaw: i % 2 === 0 ? Math.PI / 2 : -Math.PI / 2, speed: 8, phase: i, kind: 'traffic', radius: 200 });
+  }
+
   addNaturalBounds(
     group,
     physics,
@@ -235,6 +284,7 @@ export function buildCity(
     update: (dt, car, time) => {
       stream.update(car);
       updateActors(actors, dt, car, time);
+      updateCritters(traffic, dt, car, time, () => 0);
       for (const signal of signals) {
         signal.t += dt;
         const phase = Math.floor(signal.t / 3) % 3;

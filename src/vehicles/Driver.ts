@@ -85,6 +85,10 @@ export class Driver {
     this.head.visible = visible;
   }
 
+  resit(): void {
+    if (this.seat) this.sit(this.seat, this.wheel);
+  }
+
   update(): void {
     if (!this.seat) return;
     this.root.updateWorldMatrix(true, true);

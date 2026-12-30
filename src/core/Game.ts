@@ -10,19 +10,19 @@ import { Vehicle } from '../physics/Vehicle';
 import { createVehicle } from '../vehicles/createVehicle';
 import { assets } from '../assets/AssetLibrary';
 import { MAP_BUILDERS } from '../maps';
-import { buildTestTrack } from '../maps/testTrack';
+import { buildJungle } from '../maps/jungle';
 import type { BuiltMap } from '../maps/types';
 import { HUD } from '../ui/HUD';
 import { AudioEngine } from '../audio/AudioEngine';
 import { loadSave, saveBestLap, writeSave, type SaveData } from '../storage/SaveData';
 import { PostFX } from '../render/PostFX';
 import { Weather } from '../render/Weather';
-import { addPlanarReflection } from '../render/Reflections';
 import { AIDriver } from '../ai/AIDriver';
 import { formatTime, RaceState } from '../modes/RaceState';
 import { registerServiceWorker } from '../pwa/registerSW';
 import { bindTouchControls, viewportSize } from '../ui/TouchControls';
 import { Splashes } from '../fx/Splashes';
+import { Marks } from '../fx/Marks';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -43,7 +43,7 @@ export class Game {
   private running = false;
   private paused = false;
   private mode: Mode = 'free';
-  private mapId: MapId = 'test';
+  private mapId: MapId = 'jungle';
   private camMode: CamMode = 0;
   private qualityLevel: QualityLevel = 'medium';
   private clock = new THREE.Clock();
@@ -57,12 +57,21 @@ export class Game {
   private stuckTime = 0;
   private resetQueued = false;
   private splashes = new Splashes();
+  private marks = new Marks();
+  private crashT = -1;
+  private lastSpeed = 0;
+  private impactSpeed = 0;
+  private splashWait = 0;
+  private fpsEma = 60;
+  private slowFrames = 0;
+  private pixelCap = 2;
   private skyEnv: THREE.Texture | null = null;
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.hud = new HUD(ui);
     this.save = loadSave();
     this.qualityLevel = this.save.quality === 'auto' ? detectQuality() : this.save.quality;
+    this.pixelCap = QUALITY[this.qualityLevel].pixelRatio;
     const q = QUALITY[this.qualityLevel];
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -70,14 +79,15 @@ export class Game {
       powerPreference: 'high-performance',
     });
     const view = viewportSize();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio, this.pixelCap));
     this.renderer.setSize(view.w, view.h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = q.shadows;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 0.1, 1100);
+    this.renderer.info.autoReset = false;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 0.1, 720);
     this.weather = new Weather(q);
     this.bindUi();
     this.fillGarage();
@@ -133,6 +143,7 @@ export class Game {
     ui.querySelector('#btn-cam')!.addEventListener('click', () => {
       this.camMode = ((this.camMode + 1) % 3) as CamMode;
     });
+    ui.querySelector('#btn-skip')!.addEventListener('click', () => this.finishCrash());
     ui.querySelector('#btn-reset-desk')!.addEventListener('click', () => {
       this.resetQueued = true;
     });
@@ -216,6 +227,8 @@ export class Game {
     this.mode = mode;
     this.mapId = mapId;
     this.qualityLevel = this.save.quality === 'auto' ? detectQuality() : this.save.quality;
+    this.pixelCap = QUALITY[this.qualityLevel].pixelRatio;
+    this.onResize();
     this.stuckTime = 0;
     this.camMode = 0;
     this.acc = 0;
@@ -243,7 +256,9 @@ export class Game {
     const cfg = MAPS[this.mapId];
     const q = QUALITY[this.qualityLevel];
     this.physics = new PhysicsWorld(cfg.gravity);
-    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, this.mapId === 'jungle' ? 0.007 : cfg.fogDensity) : null;
+    this.camera.far = q.level === 'low' ? 460 : q.level === 'medium' ? 620 : 820;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, cfg.fogDensity) : new THREE.FogExp2(cfg.sky, 0.0016);
     if (this.mapId === 'jungle' && assets.hdri) this.applyHdri(assets.hdri);
     else {
       this.scene.background = new THREE.Color(cfg.sky);
@@ -270,13 +285,11 @@ export class Game {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    const builder = MAP_BUILDERS[this.mapId] ?? buildTestTrack;
+    const builder = MAP_BUILDERS[this.mapId] ?? buildJungle;
     this.map = builder(this.scene, this.physics, cfg, q);
     this.scene.add(this.map.group);
     this.scene.add(this.splashes.points);
-    if (this.mapId !== 'jungle' && this.map.wetRoadMeshes[0]) {
-      addPlanarReflection(this.map.group, 18, 10, this.map.spawn.x, 0.07, this.map.spawn.z, q, 0x778888);
-    }
+    this.scene.add(this.marks.group);
     this.weather.attach(this.scene, cfg.rain);
     this.post?.dispose();
     this.post = new PostFX(this.renderer, this.scene, this.camera, q);
@@ -320,6 +333,7 @@ export class Game {
   }
 
   private clearWorld(): void {
+    this.finishCrash();
     if (this.vehicle) {
       this.scene.remove(this.vehicle.visual.root);
       this.vehicle = null;
@@ -365,8 +379,9 @@ export class Game {
 
   private frame(): void {
     const dt = Math.min(0.05, this.clock.getDelta());
+    this.renderer.info.reset();
     this.time += dt;
-    const drive = this.input.sample();
+    const drive = this.crashT >= 0 ? { throttle: 0, brake: 1, steer: 0, handbrake: true, nitro: false } : this.input.sample();
     if (this.input.pausePressed) this.setPaused(!this.paused);
     if (this.input.cameraPressed) this.camMode = ((this.camMode + 1) % 3) as CamMode;
 
@@ -397,8 +412,27 @@ export class Game {
       this.map.stream?.update(carPos);
       this.map.update?.(dt, carPos, this.time);
       const surface = this.map.surfaceAt?.(carPos.x, carPos.z);
-      if (surface && surface.splash !== 'none') this.splashes.burst(carPos, surface.splash, Math.abs(this.vehicle.speed()));
+      this.splashWait -= dt;
+      if (surface && surface.splash !== 'none' && this.splashWait <= 0) {
+        this.splashes.burst(carPos, surface.splash, Math.abs(this.vehicle.speed()));
+        this.splashWait = 0.09;
+      }
       this.splashes.update(dt);
+      this.marks.update(dt);
+      this.updateCrash(dt);
+      if (this.vehicle.sliding) {
+        const p = this.vehicle.visual.root.position;
+        this.marks.skid(p.x, p.y, p.z, this.vehicle.yaw());
+      }
+      const speedNow = Math.abs(this.vehicle.speed());
+      if (this.lastSpeed - speedNow > 8) {
+        this.marks.burst(this.vehicle.visual.root.position);
+        this.splashes.burst(this.vehicle.visual.root.position, 'dust', 12);
+      }
+      this.impactSpeed = Math.max(speedNow, this.impactSpeed - dt * 8);
+      if (this.crashT < 0 && this.vehicle.stats.kind === 'bike' && this.impactSpeed > 12 && this.impactSpeed - speedNow > 8) this.beginCrash();
+      this.lastSpeed = speedNow;
+      this.adaptQuality(dt);
       this.updateCamera(dt);
       this.followSun();
       const kmh = this.vehicle.speed() * 3.6;
@@ -429,6 +463,76 @@ export class Game {
 
     if (this.post && this.running) this.post.render(this.renderer, this.scene, this.camera, this.time);
     else this.renderer.render(this.scene, this.camera);
+    if (location.search.includes('stats=1')) {
+      const info = this.renderer.info;
+      document.body.dataset.stats = `${Math.round(this.fpsEma)} ${info.render.calls} ${info.render.triangles}`;
+    }
+  }
+
+  private adaptQuality(dt: number): void {
+    const fps = 1 / Math.max(dt, 0.001);
+    this.fpsEma += (fps - this.fpsEma) * 0.08;
+    if (this.save.quality !== 'auto') return;
+    const phone = matchMedia('(pointer: coarse)').matches;
+    const target = phone ? 28 : 54;
+    if (this.fpsEma < target) this.slowFrames++;
+    else this.slowFrames = Math.max(0, this.slowFrames - 2);
+    if (this.slowFrames < 90) return;
+    this.slowFrames = 0;
+    this.pixelCap = Math.max(phone ? 0.75 : 1, this.pixelCap - 0.15);
+    if (this.sun && this.fpsEma < (phone ? 24 : 40)) this.sun.castShadow = false;
+    this.onResize();
+  }
+
+  private beginCrash(): void {
+    if (!this.vehicle?.visual.driver) return;
+    this.crashT = 0;
+    this.vehicle.riderLocked = true;
+    const rider = this.vehicle.visual.driver.root;
+    rider.updateWorldMatrix(true, true);
+    this.scene.attach(rider);
+    this.hud.root.querySelector('#btn-skip')!.classList.remove('hidden');
+  }
+
+  private updateCrash(dt: number): void {
+    if (this.crashT < 0 || !this.vehicle?.visual.driver) return;
+    this.crashT += dt;
+    const rider = this.vehicle.visual.driver.root;
+    const bike = this.vehicle.visual.root.position;
+    const side = new THREE.Vector3(1.1, 0, 0.2);
+    if (this.crashT < 0.8) {
+      rider.position.lerp(bike.clone().add(side).setY(bike.y + 0.2), 0.12);
+      rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, 1.2, 0.15);
+    } else if (this.crashT < 1.6) {
+      rider.position.y = THREE.MathUtils.lerp(rider.position.y, bike.y, 0.12);
+      rider.rotation.z = THREE.MathUtils.lerp(rider.rotation.z, 0, 0.12);
+    } else if (this.crashT < 3.1) {
+      const target = bike.clone().add(new THREE.Vector3(0.7, 0, 0.2));
+      rider.position.lerp(target, 1 - Math.exp(-dt * 2.2));
+      rider.position.y = bike.y;
+      rider.lookAt(bike.x, rider.position.y, bike.z);
+    } else if (this.crashT < 4.0) {
+      this.vehicle.visual.tilt.rotation.z = THREE.MathUtils.lerp(this.vehicle.visual.tilt.rotation.z, 0, 0.08);
+    } else {
+      this.finishCrash();
+    }
+  }
+
+  private finishCrash(): void {
+    if (!this.vehicle?.visual.driver || this.crashT < 0) return;
+    const driver = this.vehicle.visual.driver;
+    this.vehicle.visual.tilt.add(driver.root);
+    driver.resit();
+    this.vehicle.riderLocked = false;
+    this.vehicle.reset({
+      x: this.vehicle.visual.root.position.x,
+      y: this.vehicle.visual.root.position.y + 0.2,
+      z: this.vehicle.visual.root.position.z,
+      yaw: this.vehicle.yaw(),
+    });
+    this.crashT = -1;
+    this.impactSpeed = 0;
+    this.hud.root.querySelector('#btn-skip')!.classList.add('hidden');
   }
 
   private updateCamera(dt: number): void {
@@ -554,6 +658,7 @@ export class Game {
 
   private resetCar(): void {
     if (!this.vehicle || !this.map || !this.physics) return;
+    this.finishCrash();
     const pos = this.vehicle.position();
     let best = this.map.racingLine[0];
     let bestD = Infinity;
@@ -594,7 +699,7 @@ export class Game {
     const q = QUALITY[this.qualityLevel];
     this.camera.aspect = view.w / view.h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio, this.pixelCap));
     this.renderer.setSize(view.w, view.h);
     this.post?.setSize(view.w, view.h);
     this.hud.syncReset(this.running);
