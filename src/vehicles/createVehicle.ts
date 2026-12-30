@@ -180,11 +180,11 @@ function seatFor(stats: CarStats, anchors: { x: number; y: number; z: number }[]
   if (stats.kind === 'bike') {
     const front = anchors[0];
     return {
-      hips: new THREE.Vector3(0, 0.78, 0.04),
-      hands: [new THREE.Vector3(0.27, 0.88, front.z - 0.16), new THREE.Vector3(-0.27, 0.88, front.z - 0.16)],
-      feet: [new THREE.Vector3(0.2, 0.34, 0.02), new THREE.Vector3(-0.2, 0.34, 0.02)],
-      scale: 0.92,
-      lean: 0.5,
+      hips: new THREE.Vector3(0, 0.7, -0.02),
+      hands: [new THREE.Vector3(0.24, 0.92, front.z - 0.08), new THREE.Vector3(-0.24, 0.92, front.z - 0.08)],
+      feet: [new THREE.Vector3(0.18, 0.32, -0.02), new THREE.Vector3(-0.18, 0.32, -0.02)],
+      scale: 0.9,
+      lean: 0.28,
     };
   }
   const wheelPos = new THREE.Vector3(0.34, radius + 0.42, anchors[0].z - 0.55);

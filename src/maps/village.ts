@@ -8,6 +8,8 @@ import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addNaturalBounds, worldMinimap } from './bounds';
 import { makeCow, makePerson, updateActors, type Actor } from '../world/Actors';
 import { ChunkStreamer, streamRadius } from '../world/Chunks';
+import { assets, cloneModel } from '../assets/AssetLibrary';
+import { makePond, pondMesh, trackWater, waterMaterial } from '../render/Water';
 
 export function buildVillage(
   _scene: THREE.Scene,
@@ -77,11 +79,9 @@ export function buildVillage(
   well.position.set(wellAt, 0.7, wellAt);
   group.add(well);
   physics.addPost(wellAt, 0, wellAt, 1.6, 1.4);
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(1.1, 12),
-    new THREE.MeshPhysicalMaterial({ color: 0x3d6d78, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.8 }),
-  );
-  water.rotation.x = -Math.PI / 2;
+  const wellGeo = new THREE.CircleGeometry(1.1, 16);
+  wellGeo.rotateX(-Math.PI / 2);
+  const water = trackWater(new THREE.Mesh(wellGeo, waterMaterial()));
   water.position.set(wellAt, 1.41, wellAt);
   group.add(water);
   addPlanarReflection(group, 2.2, 2.2, wellAt, 1.42, wellAt, quality, 0x6a9098);
@@ -115,18 +115,17 @@ export function buildVillage(
     group.add(path);
   }
 
-  const pondMat = new THREE.MeshPhysicalMaterial({ color: 0x3d6d78, roughness: 0.1, transparent: true, opacity: 0.8 });
   const ponds = [
-    { x: 70, z: -40 },
-    { x: -64, z: 58 },
-    { x: 140, z: 96 },
-    { x: -150, z: -88 },
+    { x: 70, z: -40, r: 9 },
+    { x: -64, z: 58, r: 8 },
+    { x: 140, z: 96, r: 10 },
+    { x: -150, z: -88, r: 9 },
   ];
+  const pondMeshes: THREE.Mesh[] = [];
   for (const pond of ponds) {
-    const water = new THREE.Mesh(new THREE.CircleGeometry(7, 18), pondMat);
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(pond.x, 0.05, pond.z);
-    group.add(water);
+    const pondGroup = makePond(pond.r, pond.x, 0.46, pond.z, 0.7);
+    group.add(pondGroup);
+    pondMeshes.push(pondMesh(pondGroup));
   }
   const well2 = well.clone();
   well2.position.set(48, 0.7, 36);
@@ -157,6 +156,25 @@ export function buildVillage(
     actors.push({ root, x, z, yaw: 0.4, speed: 0.45, flee: false, phase: i + 3 });
   }
 
+  const treeNames = ['CommonTree_1', 'CommonTree_2', 'PineTree_1'];
+  for (let i = 0; i < (quality.level === 'low' ? 18 : 32); i++) {
+    const name = treeNames[i % treeNames.length];
+    if (!assets.models.has(name)) continue;
+    const x = ((i * 67) % 620) - 310;
+    const z = ((i * 91) % 620) - 310;
+    if (Math.abs(x) < 10 || Math.abs(z) < 10 || Math.hypot(x, z) < 44) continue;
+    if (ponds.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 4)) continue;
+    const tree = cloneModel(name);
+    tree.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(tree);
+    const scale = (6.5 + (i % 4)) / Math.max(0.001, box.max.y - box.min.y);
+    tree.scale.setScalar(scale);
+    tree.position.set(x, -box.min.y * scale, z);
+    tree.rotation.y = i * 0.7;
+    group.add(tree);
+    stream.add(x, z, tree);
+  }
+
   addNaturalBounds(
     group,
     physics,
@@ -182,12 +200,16 @@ export function buildVillage(
     spawn: { x: 32, y: 0.2, z: 0, yaw: 0 },
     checkpoints,
     racingLine,
-    waterMeshes: [water],
+    waterMeshes: [water, ...pondMeshes],
     wetRoadMeshes: [dirt],
     neonMeshes: [],
     minimapBounds: worldMinimap(),
+    waterAt: (x, z) => {
+      const pond = ponds.find((p) => Math.hypot(x - p.x, z - p.z) < p.r);
+      return pond ? { depth: 0.62, surface: 0.46 } : null;
+    },
     surfaceAt: (x, z) => {
-      if (ponds.some((p) => Math.hypot(x - p.x, z - p.z) < 7)) return { grip: 0.45, splash: 'water', kind: 'water' };
+      if (ponds.some((p) => Math.hypot(x - p.x, z - p.z) < p.r)) return { grip: 0.4, splash: 'water', kind: 'water' };
       if (Math.abs(x) < 4 || Math.abs(z) < 4) return { grip: 0.82, splash: 'mud', kind: 'dirt' };
       return { grip: 1, splash: 'none', kind: 'dirt' };
     },

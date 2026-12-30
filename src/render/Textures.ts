@@ -42,12 +42,21 @@ export function makeRoadTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#3a3d42';
   ctx.fillRect(0, 0, size, size);
   noise(ctx, size, 14);
-  ctx.strokeStyle = 'rgba(230,230,210,0.55)';
-  ctx.lineWidth = 6;
-  ctx.setLineDash([28, 22]);
+  ctx.strokeStyle = 'rgba(236,236,220,0.72)';
+  ctx.lineWidth = 5;
+  ctx.setLineDash([26, 20]);
   ctx.beginPath();
   ctx.moveTo(size / 2, 0);
   ctx.lineTo(size / 2, size);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(230,230,210,0.45)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.lineTo(18, size);
+  ctx.moveTo(size - 18, 0);
+  ctx.lineTo(size - 18, size);
   ctx.stroke();
   return toTex(c, 1, true);
 }

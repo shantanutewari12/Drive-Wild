@@ -89,11 +89,16 @@ export class Driver {
     if (this.seat) this.sit(this.seat, this.wheel);
   }
 
-  update(): void {
+  update(speed = 8, lean = 0): void {
     if (!this.seat) return;
+    this.root.rotation.z = THREE.MathUtils.clamp(-lean * 0.55, -0.45, 0.45);
     this.root.updateWorldMatrix(true, true);
+    const stopped = speed < 1.3;
     this.legs.forEach((leg, i) => {
-      const target = this.toWorld(this.seat!.feet[i]);
+      const foot = this.seat!.feet[i];
+      const target = this.toWorld(
+        stopped ? new THREE.Vector3(Math.sign(foot.x || 1) * 0.28, 0.06, foot.z - 0.08) : foot,
+      );
       reach(leg.upper, leg.lower, leg.ankle, target, 1);
       place(leg.foot, target);
     });

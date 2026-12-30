@@ -22,9 +22,13 @@ export function bindTouchControls(root: HTMLElement, input: Input, actions: { re
     if (act === 'brake') input.touch.brake = on ? 1 : 0;
     if (act === 'hand') input.touch.handbrake = on;
     if (act === 'nitro') input.touch.nitro = on;
+    if (act === 'wheelie') input.touch.wheelie = on;
+    if (act === 'stoppie') input.touch.stoppie = on;
+    if (act === 'horn') input.touch.horn = on;
   };
 
   const held = new Map<number, HTMLButtonElement>();
+  const stunts = root.querySelector('#stunts') as HTMLElement;
 
   const press = (btn: HTMLButtonElement, id: number) => {
     held.set(id, btn);
@@ -44,7 +48,7 @@ export function bindTouchControls(root: HTMLElement, input: Input, actions: { re
     }
   };
 
-  touch.addEventListener('pointerdown', (e) => {
+  const bindPad = (pad: HTMLElement) => pad.addEventListener('pointerdown', (e) => {
     const btn = (e.target as HTMLElement).closest('button');
     if (!btn) return;
     e.preventDefault();
@@ -55,9 +59,13 @@ export function bindTouchControls(root: HTMLElement, input: Input, actions: { re
     }
     press(btn, e.pointerId);
   });
+  bindPad(touch);
+  bindPad(stunts);
   const end = (e: PointerEvent) => release(e.pointerId);
   touch.addEventListener('pointerup', end);
   touch.addEventListener('pointercancel', end);
+  stunts.addEventListener('pointerup', end);
+  stunts.addEventListener('pointercancel', end);
 
   const block = (e: Event) => e.preventDefault();
   document.addEventListener('gesturestart', block);

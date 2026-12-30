@@ -8,4 +8,7 @@ export const KEYS = {
   camera: ['KeyC'],
   pause: ['Escape', 'KeyP'],
   reset: ['KeyR'],
+  wheelie: ['KeyQ'],
+  stoppie: ['KeyE'],
+  horn: ['KeyH'],
 } as const;

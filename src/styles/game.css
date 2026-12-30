@@ -19,6 +19,7 @@ html, body {
 }
 input, select, textarea { user-select: text; -webkit-user-select: text; }
 #game { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+body.underwater #game { filter: saturate(0.7) hue-rotate(150deg) brightness(0.72); }
 #ui { position: fixed; inset: 0; pointer-events: none; margin: 0; width: 100%; height: 100%; overflow: hidden; }
 #ui button, #ui select, #ui input, #ui label, .panel { pointer-events: auto; }
 
@@ -112,6 +113,18 @@ body.is-touch .reset-desk { display: none; }
 .avatar-row button { min-height: 44px; }
 
 body:not(.is-touch) .touch { display: none !important; }
+.stunts {
+  position: absolute; left: 50%; bottom: calc(78px + var(--safe-bottom)); transform: translateX(-50%);
+  display: flex; gap: 10px; pointer-events: none; z-index: 4;
+}
+.stunts button {
+  pointer-events: auto; min-width: 108px; min-height: 56px; font-size: 16px; font-weight: 800;
+  background: rgba(12,20,16,0.82); border: 0; color: #f4f1ea;
+}
+.stunts button.held { background: rgba(212, 101, 26, 0.92); }
+body.is-touch .stunts { bottom: calc(168px + var(--safe-bottom)); }
+body.is-touch.is-portrait .stunts { bottom: calc(210px + var(--safe-bottom)); }
+body.is-touch .stunts button { min-width: 92px; min-height: 52px; font-size: 14px; }
 
 body.is-touch #minimap {
   top: calc(58px + var(--safe-top)); bottom: auto; left: calc(8px + var(--safe-left));

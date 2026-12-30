@@ -23,6 +23,7 @@ import { registerServiceWorker } from '../pwa/registerSW';
 import { bindTouchControls, viewportSize } from '../ui/TouchControls';
 import { Splashes } from '../fx/Splashes';
 import { Marks } from '../fx/Marks';
+import { clearWaters, updateWaters } from '../render/Water';
 
 type Mode = 'free' | 'race' | 'trial';
 type CamMode = 0 | 1 | 2;
@@ -241,6 +242,12 @@ export class Game {
       for (let i = 0; i < 3; i++) await assets.ensureCar(ids[(ids.indexOf(this.save.carId) + i + 1) % ids.length], false);
     }
     if (mapId === 'jungle') await assets.ensureJungle((p, text) => this.hud.setLoading(0.4 + p * 0.55, text));
+    if (mapId === 'city') {
+      await assets.ensureCity((p, text) => this.hud.setLoading(0.4 + p * 0.55, text));
+      await assets.ensureCar('gulabo', false);
+      await assets.ensureCar('bolero', false);
+    }
+    if (mapId === 'village' || mapId === 'moon') await assets.ensureTrees((p, text) => this.hud.setLoading(0.4 + p * 0.4, text));
     this.hud.hideLoader();
     this.buildWorld();
     this.hud.showMenu(false);
@@ -352,6 +359,7 @@ export class Game {
     }
     if (this.hemi) this.scene.remove(this.hemi);
     this.scene.environment = null;
+    clearWaters();
     this.weather.dispose(this.scene);
     this.post?.dispose();
     this.post = null;
@@ -381,7 +389,7 @@ export class Game {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.renderer.info.reset();
     this.time += dt;
-    const drive = this.crashT >= 0 ? { throttle: 0, brake: 1, steer: 0, handbrake: true, nitro: false } : this.input.sample();
+    const drive = this.crashT >= 0 ? { throttle: 0, brake: 1, steer: 0, handbrake: true, nitro: false, wheelie: false, stoppie: false, horn: false } : this.input.sample();
     if (this.input.pausePressed) this.setPaused(!this.paused);
     if (this.input.cameraPressed) this.camMode = ((this.camMode + 1) % 3) as CamMode;
 
@@ -394,7 +402,8 @@ export class Game {
       let steps = 0;
       while (this.acc >= STEP && steps < 6) {
         const surface = this.map.surfaceAt?.(this.vehicle.position().x, this.vehicle.position().z);
-        this.vehicle.drive(drive, STEP, surface?.grip ?? 1);
+        const wet = this.map.waterAt?.(this.vehicle.position().x, this.vehicle.position().z);
+        this.vehicle.drive(drive, STEP, surface?.grip ?? 1, wet ? Math.min(1.4, wet.depth / 0.7) : 0);
         for (const driver of this.ai) driver.vehicle.drive(driver.think(), STEP);
         this.physics.step();
         this.vehicle.afterStep();
@@ -407,15 +416,19 @@ export class Game {
       this.vehicle.syncVisual(alpha);
       for (const driver of this.ai) driver.vehicle.syncVisual(alpha);
       this.vehicle.visual.driver?.setHeadVisible(this.camMode !== 1);
+      const earlyWet = this.map.waterAt?.(this.vehicle.position().x, this.vehicle.position().z);
+      if (earlyWet) this.vehicle.visual.root.position.y -= Math.min(0.22, earlyWet.depth * 0.32);
 
       const carPos = this.vehicle.visual.root.position;
       this.map.stream?.update(carPos);
       this.map.update?.(dt, carPos, this.time);
+      updateWaters(this.time);
       const surface = this.map.surfaceAt?.(carPos.x, carPos.z);
       this.splashWait -= dt;
       if (surface && surface.splash !== 'none' && this.splashWait <= 0) {
-        this.splashes.burst(carPos, surface.splash, Math.abs(this.vehicle.speed()));
-        this.splashWait = 0.09;
+        const speed = Math.abs(this.vehicle.speed());
+        this.splashes.burst(carPos, surface.splash, speed);
+        this.splashWait = speed > 12 ? 0.05 : 0.1;
       }
       this.splashes.update(dt);
       this.marks.update(dt);
@@ -430,10 +443,12 @@ export class Game {
         this.splashes.burst(this.vehicle.visual.root.position, 'dust', 12);
       }
       this.impactSpeed = Math.max(speedNow, this.impactSpeed - dt * 8);
-      if (this.crashT < 0 && this.vehicle.stats.kind === 'bike' && this.impactSpeed > 12 && this.impactSpeed - speedNow > 8) this.beginCrash();
+      if (this.crashT < 0 && this.vehicle.stats.kind === 'bike' && ((this.impactSpeed > 12 && this.impactSpeed - speedNow > 8) || this.vehicle.fallen)) this.beginCrash();
+      if (drive.horn) this.audio.horn(this.vehicle.stats.kind === 'bike');
       this.lastSpeed = speedNow;
       this.adaptQuality(dt);
       this.updateCamera(dt);
+      this.updateWaterView(carPos);
       this.followSun();
       const kmh = this.vehicle.speed() * 3.6;
       this.hud.setSpeed(kmh, drive.throttle);
@@ -454,7 +469,9 @@ export class Game {
       this.weather.update(dt, carPos, cfg.rain);
       this.weather.applyWet(this.map.wetRoadMeshes, cfg.rain ? this.weather.wetness : 0);
       this.post?.applyMap(cfg, cfg.rain ? this.weather.wetness : 0);
-      this.audio.update(this.vehicle.speed(), this.vehicle.stats.topSpeed, drive.throttle, cfg.rain, this.vehicle.sliding, cfg.night ? 0.015 : 0.025, this.vehicle.boosting);
+      const wetNow = this.map.waterAt?.(carPos.x, carPos.z);
+      this.audio.update(this.vehicle.speed(), this.vehicle.stats.topSpeed, drive.throttle, cfg.rain, this.vehicle.sliding, cfg.night ? 0.015 : 0.025, this.vehicle.boosting, wetNow ? Math.abs(this.vehicle.speed()) : 0);
+      if (wetNow && wetNow.depth > 0.5) this.hud.flashReset();
       this.drawMinimap();
     } else if (!this.running) {
       this.camera.position.set(18, 10, 18);
@@ -533,6 +550,18 @@ export class Game {
     this.crashT = -1;
     this.impactSpeed = 0;
     this.hud.root.querySelector('#btn-skip')!.classList.add('hidden');
+  }
+
+  private updateWaterView(carPos: THREE.Vector3): void {
+    const wet = this.map?.waterAt?.(carPos.x, carPos.z);
+    if (wet && this.camMode === 1) this.camera.position.y = Math.min(this.camera.position.y, wet.surface - 0.18);
+    const under = !!wet && this.camera.position.y < wet.surface + 0.02;
+    document.body.classList.toggle('underwater', under);
+    if (under) this.scene.fog = new THREE.FogExp2(0x0d4a5c, 0.09);
+    else if (this.map) {
+      const cfg = MAPS[this.mapId];
+      this.scene.fog = cfg.fog ? new THREE.FogExp2(cfg.fogColor, cfg.fogDensity) : new THREE.FogExp2(cfg.sky, 0.0016);
+    }
   }
 
   private updateCamera(dt: number): void {

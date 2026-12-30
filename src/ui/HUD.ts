@@ -49,6 +49,11 @@ export class HUD {
             <button data-act="gas" type="button">Gas</button>
           </div>
         </div>
+        <div id="stunts" class="stunts hidden">
+          <button data-act="wheelie" type="button">Wheelie</button>
+          <button data-act="stoppie" type="button">Stoppie</button>
+          <button data-act="horn" type="button">Horn</button>
+        </div>
         <button id="btn-reset-desk" class="reset-desk hidden" type="button">Reset car</button>
         <button id="btn-skip" class="skip-btn hidden" type="button">Skip</button>
       </div>
@@ -133,6 +138,7 @@ export class HUD {
 
   showHud(show: boolean): void {
     this.root.querySelector('#hud')!.classList.toggle('hidden', !show);
+    this.root.querySelector('#stunts')!.classList.toggle('hidden', !show);
     this.syncReset(show);
   }
 

@@ -29,6 +29,16 @@ const PEOPLE: Record<AvatarId, string> = {
   female: asset('assets/people/woman.glb'),
 };
 
+const CITY_MODELS = [
+  'building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g',
+  'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n',
+  'building-skyscraper-a', 'building-skyscraper-b', 'building-skyscraper-c', 'building-skyscraper-d', 'building-skyscraper-e',
+  'detail-awning', 'detail-parasol-a', 'road-straight', 'road-crossroad', 'road-intersection', 'road-bridge',
+  'road-bend', 'light-curved', 'traffic-light', 'road-sign-street', 'bridge-pillar',
+];
+
+const TREE_MODELS = ['nature/CommonTree_1', 'nature/CommonTree_2', 'nature/PineTree_1', 'nature/Bush_1', 'nature/Rock_1'];
+
 const JUNGLE_MODELS = [
   'nature/CommonTree_1', 'nature/CommonTree_2', 'nature/CommonTree_3', 'nature/CommonTree_5',
   'nature/PineTree_1', 'nature/PineTree_3', 'nature/Willow_2', 'nature/BirchTree_2',
@@ -52,6 +62,8 @@ class AssetLibrary {
   forest: PbrSet | null = null;
   models = new Map<string, THREE.Group>();
   jungleReady = false;
+  cityReady = false;
+  treesReady = false;
 
   private gltf: GLTFLoader | null = null;
   private tex = new THREE.TextureLoader();
@@ -114,6 +126,38 @@ class AssetLibrary {
       }),
     );
     this.jungleReady = true;
+  }
+
+  async ensureTrees(onProgress?: (p: number, text: string) => void): Promise<void> {
+    if (this.treesReady || this.jungleReady) {
+      this.treesReady = true;
+      return;
+    }
+    let done = 0;
+    await Promise.all(
+      TREE_MODELS.map(async (name) => {
+        const scene = await this.loadGltf(asset(`assets/${name}.glb`));
+        this.models.set(name.split('/').pop()!, scene);
+        done++;
+        onProgress?.(done / TREE_MODELS.length, 'Loading trees');
+      }),
+    );
+    this.treesReady = true;
+  }
+
+  async ensureCity(onProgress?: (p: number, text: string) => void): Promise<void> {
+    if (this.cityReady) return;
+    await this.ensureTrees();
+    let done = 0;
+    await Promise.all(
+      CITY_MODELS.map(async (name) => {
+        const scene = await this.loadGltf(asset(`assets/city/${name}.glb`));
+        this.models.set(name, scene);
+        done++;
+        onProgress?.(done / CITY_MODELS.length, 'Loading city');
+      }),
+    );
+    this.cityReady = true;
   }
 
   private loadGltf(url: string, onProgress?: (p: number, text: string) => void): Promise<THREE.Group> {

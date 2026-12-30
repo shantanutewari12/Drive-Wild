@@ -12,6 +12,8 @@ export class AudioEngine {
   private ambientGain: GainNode | null = null;
   private skidGain: GainNode | null = null;
   private nitroGain: GainNode | null = null;
+  private waterGain: GainNode | null = null;
+  private hornUntil = 0;
   private profile: EngineSound | null = null;
   private started = false;
   muted = false;
@@ -32,9 +34,41 @@ export class AudioEngine {
       this.startNoise('ambient');
       this.startNoise('skid');
       this.startNoise('nitro');
+      this.startNoise('water');
       this.started = true;
     }
     this.playSilentUnlock();
+  }
+
+  horn(bike: boolean): void {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now < this.hornUntil) return;
+    this.hornUntil = now + (bike ? 0.28 : 0.42);
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = bike ? 'square' : 'sawtooth';
+    osc.frequency.setValueAtTime(bike ? 740 : 392, now);
+    osc.frequency.exponentialRampToValueAtTime(bike ? 620 : 330, now + (bike ? 0.22 : 0.36));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(bike ? 0.05 : 0.07, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (bike ? 0.26 : 0.4));
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + (bike ? 0.28 : 0.42));
+    if (!bike) {
+      const low = this.ctx.createOscillator();
+      const lowGain = this.ctx.createGain();
+      low.type = 'triangle';
+      low.frequency.setValueAtTime(196, now);
+      lowGain.gain.setValueAtTime(0.04, now);
+      lowGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      low.connect(lowGain);
+      lowGain.connect(this.ctx.destination);
+      low.start(now);
+      low.stop(now + 0.42);
+    }
   }
 
   setCar(profile: EngineSound): void {
@@ -104,6 +138,10 @@ export class AudioEngine {
       gain.gain.cancelScheduledValues(t);
       gain.gain.setValueAtTime(0, t);
     }
+    if (this.waterGain) {
+      this.waterGain.gain.cancelScheduledValues(t);
+      this.waterGain.gain.setValueAtTime(0, t);
+    }
   }
 
   play(): void {
@@ -114,7 +152,7 @@ export class AudioEngine {
     return this.ctx?.state ?? 'none';
   }
 
-  private startNoise(kind: 'rain' | 'ambient' | 'skid' | 'nitro'): void {
+  private startNoise(kind: 'rain' | 'ambient' | 'skid' | 'nitro' | 'water'): void {
     if (!this.ctx) return;
     const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -138,6 +176,11 @@ export class AudioEngine {
       filter.frequency.value = 680;
       filter.Q.value = 0.7;
       this.nitroGain = gain;
+    } else if (kind === 'water') {
+      filter.type = 'bandpass';
+      filter.frequency.value = 520;
+      filter.Q.value = 0.6;
+      this.waterGain = gain;
     } else {
       filter.type = 'lowpass';
       filter.frequency.value = 400;
@@ -149,7 +192,7 @@ export class AudioEngine {
     src.start();
   }
 
-  update(speed: number, topSpeed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number, nitro = false): void {
+  update(speed: number, topSpeed: number, throttle: number, raining: boolean, skidding: boolean, ambientLevel: number, nitro = false, waterSpeed = 0): void {
     if (!this.ctx || this.muted || !this.profile) {
       if (this.engineGain) this.engineGain.gain.value = 0;
       return;
@@ -172,5 +215,6 @@ export class AudioEngine {
     this.ambientGain?.gain.setTargetAtTime(ambientLevel, now, 0.3);
     this.skidGain?.gain.setTargetAtTime(skidding ? 0.05 : 0, now, 0.05);
     this.nitroGain?.gain.setTargetAtTime(nitro ? 0.07 : 0, now, 0.06);
+    this.waterGain?.gain.setTargetAtTime(waterSpeed > 0.4 ? Math.min(0.09, 0.02 + waterSpeed * 0.004) : 0, now, 0.08);
   }
 }

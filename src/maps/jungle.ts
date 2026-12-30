@@ -9,6 +9,7 @@ import { addPlanarReflection } from '../render/Reflections';
 import { WORLD_HALF, WORLD_SIZE, addSafetyWalls, edgeRise, worldMinimap } from './bounds';
 import { ChunkStreamer, cellKey, streamRadius } from '../world/Chunks';
 import { makeBird, makeDeer, makeElephant, makeMonkey, updateCritters, type Critter } from '../world/Critters';
+import { makePond, makeRiver, pondMesh, trackWater, waterMaterial } from '../render/Water';
 
 const SIZE = WORLD_SIZE;
 const ROAD_HALF = 5.4;
@@ -60,6 +61,10 @@ const CLEARINGS = [
   { x: 20, z: -70, r: 22 },
   { x: -90, z: -50, r: 18 },
   { x: 100, z: 20, r: 16 },
+];
+const PONDS = [
+  { x: -90, z: -50, r: 12 },
+  { x: 100, z: 20, r: 11 },
 ];
 
 function inRiver(x: number, z: number): boolean {
@@ -146,7 +151,21 @@ export function jungleHeight(samples: TrackSample[], x: number, z: number): numb
     const along = 1 - THREE.MathUtils.smoothstep(Math.abs(x), WORLD_HALF - 50, WORLD_HALF - 24);
     y -= 2.6 * across * along;
   }
+  for (const pond of PONDS) {
+    const d = Math.hypot(x - pond.x, z - pond.z);
+    if (d < pond.r + 3) y -= (1 - THREE.MathUtils.smoothstep(d, pond.r * 0.35, pond.r + 3)) * 1.15;
+  }
   return y + edgeRise(x, z, 22);
+}
+
+function pondDepth(x: number, z: number, samples: TrackSample[]): { depth: number; surface: number } | null {
+  for (const pond of PONDS) {
+    if (Math.hypot(x - pond.x, z - pond.z) < pond.r) {
+      const surface = jungleHeight(samples, pond.x, pond.z) + 0.84;
+      return { depth: Math.max(0.2, surface - jungleHeight(samples, x, z)), surface };
+    }
+  }
+  return null;
 }
 
 function terrainMesh(samples: TrackSample[], quality: QualitySettings): { mesh: THREE.Mesh; vertices: Float32Array; indices: Uint32Array } {
@@ -318,24 +337,16 @@ export function buildJungle(
   group.add(road);
 
   const waterMeshes: THREE.Mesh[] = [];
-  const puddleMat = new THREE.MeshPhysicalMaterial({
-    color: 0x2c4448,
-    roughness: 0.05,
-    metalness: 0.15,
-    transmission: 0.15,
-    transparent: true,
-    opacity: 0.62,
-    envMapIntensity: 1.4,
-  });
   const puddleAt = [8, 22, 40, 62, 80];
   for (const idx of puddleAt) {
     const s = samples[idx];
     const side = 3.4;
     const x = s.x + -s.tz * side;
     const z = s.z + s.tx * side;
-    const y = s.y + 0.06;
-    const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.8, 20), puddleMat);
-    puddle.rotation.x = -Math.PI / 2;
+    const y = s.y + 0.08;
+    const geo = new THREE.CircleGeometry(2.1, 18);
+    geo.rotateX(-Math.PI / 2);
+    const puddle = trackWater(new THREE.Mesh(geo, waterMaterial()));
     puddle.position.set(x, y, z);
     group.add(puddle);
     waterMeshes.push(puddle);
@@ -435,18 +446,8 @@ export function buildJungle(
   placeBuilding('Bonfire', 56, 24, 0.7, 0);
   for (let i = 0; i < 6; i++) placeBuilding('Fence', 54 + i * 1.6, 12, 1.3, 0.2);
 
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    color: 0x2f6d78,
-    roughness: 0.08,
-    metalness: 0.12,
-    transmission: 0.2,
-    transparent: true,
-    opacity: 0.72,
-  });
-  const riverY = jungleHeight(samples, 24, RIVER_Z) + 0.55;
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(760, 16), waterMat);
-  river.rotation.x = -Math.PI / 2;
-  river.position.set(0, riverY, RIVER_Z);
+  const riverY = jungleHeight(samples, 24, RIVER_Z) + 0.95;
+  const river = makeRiver(760, 16, (x) => jungleHeight(samples, x, RIVER_Z) + 0.95, RIVER_Z);
   group.add(river);
   waterMeshes.push(river);
   if (quality.reflections && quality.level === 'high') addPlanarReflection(group, 14, 6, 0, riverY + 0.03, RIVER_Z, quality, 0x6f8d86);
@@ -505,14 +506,11 @@ export function buildJungle(
   for (let i = 0; i < (quality.level === 'low' ? 2 : 4); i++) addCritter(makeElephant(), 110 + i * 16, 120, 'ground', 0.7);
   for (let i = 0; i < (quality.level === 'low' ? 3 : 6); i++) addCritter(makeMonkey(), -120, 40 + i * 10, 'ground', 1.1);
   for (let i = 0; i < (quality.level === 'low' ? 6 : 12); i++) addCritter(makeBird(i % 2 ? 0xc45c26 : 0x2a6f4e), -20 + i * 8, 10, 'bird', 0.8, i * 0.3);
-  const pond = new THREE.Mesh(
-    new THREE.CircleGeometry(11, 20),
-    new THREE.MeshStandardMaterial({ color: 0x2d6670, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.82 }),
-  );
-  pond.rotation.x = -Math.PI / 2;
-  pond.position.set(-90, jungleHeight(samples, -90, -50) + 0.08, -50);
-  group.add(pond);
-  waterMeshes.push(pond);
+  for (const spot of PONDS) {
+    const pond = makePond(spot.r, spot.x, jungleHeight(samples, spot.x, spot.z) + 0.84, spot.z, 1.05);
+    group.add(pond);
+    waterMeshes.push(pondMesh(pond));
+  }
 
   const racingLine = samples.map((s) => new THREE.Vector3(s.x, s.y + 0.4, s.z));
   const checkpoints = [0, 24, 48, 72].map((i) => racingLine[i].clone());
@@ -529,9 +527,16 @@ export function buildJungle(
     neonMeshes: [],
     minimapBounds: worldMinimap(),
     surfaceAt: (x, z) => {
-      if (inRiver(x, z)) return { grip: 0.42, splash: 'water', kind: 'water' };
+      if (inRiver(x, z) || pondDepth(x, z, samples)) return { grip: 0.38, splash: 'water', kind: 'water' };
       if (inMud(x, z)) return { grip: 0.55, splash: 'mud', kind: 'mud' };
       return { grip: 1, splash: 'none', kind: 'dirt' };
+    },
+    waterAt: (x, z) => {
+      const pond = pondDepth(x, z, samples);
+      if (pond) return pond;
+      if (!inRiver(x, z)) return null;
+      const surface = jungleHeight(samples, x, RIVER_Z) + 0.95;
+      return { depth: Math.max(0.25, surface - jungleHeight(samples, x, z)), surface };
     },
     stream,
     update: (dt, car, time) => {

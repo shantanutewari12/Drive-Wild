@@ -22,6 +22,7 @@ export interface BuiltMap {
   neonMeshes: THREE.Mesh[];
   minimapBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   surfaceAt?: (x: number, z: number) => SurfaceSample;
+  waterAt?: (x: number, z: number) => { depth: number; surface: number } | null;
   update?: (dt: number, car: THREE.Vector3, time: number) => void;
   stream?: ChunkStreamer;
 }

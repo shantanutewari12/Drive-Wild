@@ -26,6 +26,9 @@ export class Vehicle {
   boosting = false;
   sliding = false;
   riderLocked = false;
+  fallen = false;
+  stunt = 0;
+  airborne = false;
 
   private readonly spawn: Pose;
   private readonly inertia: THREE.Vector3;
@@ -47,7 +50,7 @@ export class Vehicle {
     this.visual = visual;
     this.spawn = spawn;
     const gravity = Math.abs(gravityY);
-    this.extraLoad = gravity < 4 ? 3.5 : 0;
+    this.extraLoad = gravity < 4 ? 0.18 : 0;
     this.load = gravity + this.extraLoad;
 
     const { mass, width, height, length, com, sag } = stats;
@@ -131,28 +134,32 @@ export class Vehicle {
   }
 
   /** One physics step of driving. `grip` is lower on mud and water. */
-  drive(input: DriveInput, dt: number, grip = 1): void {
+  drive(input: DriveInput, dt: number, grip = 1, water = 0): void {
     const s = this.stats;
     this.readBody();
     const v = this.speed();
     const contacts = WHEELS.filter((i) => this.controller.wheelIsInContact(i));
+    this.airborne = contacts.length < 2;
+    this.fallen = false;
 
     const canBoost = input.nitro && input.throttle > 0 && this.nitro > (this.boosting ? 0 : 0.1);
     this.boosting = canBoost;
     this.nitro = THREE.MathUtils.clamp(this.nitro + dt * (canBoost ? -0.2 : 0.12), 0, 1);
 
-    const top = (s.topSpeed / 3.6) * (canBoost ? 1.15 : 1);
-    const pace = Math.max(0, v) / top;
-    const drag = v > 3 ? (1 - grip) * 5 : 0;
+    const wet = THREE.MathUtils.clamp(water, 0, 1.4);
+    const boost = canBoost ? (wet > 0.05 ? 1.06 : 1.15) : 1;
+    const top = (s.topSpeed / 3.6) * boost * (1 - wet * 0.48);
+    const pace = Math.max(0, v) / Math.max(4, top);
+    const drag = (v > 3 ? (1 - grip) * 5 : 0) + wet * (7 + Math.abs(v) * 0.45);
     let push = 0;
     let brake = 0;
     if (input.brake > 0 && v > 0.5) brake = s.brake * input.brake;
     else if (input.brake > 0) push = -s.accel * 0.45 * input.brake * Math.max(0, 1 + v / 10);
-    else if (input.throttle > 0) push = s.accel * (canBoost ? 1.5 : 1) * input.throttle * Math.max(0, 1 - pace * pace) - drag;
+    else if (input.throttle > 0) push = s.accel * (canBoost ? (wet > 0.05 ? 1.15 : 1.5) : 1) * (1 - wet * 0.55) * input.throttle * Math.max(0, 1 - pace * pace) - drag;
     else brake = Math.abs(v) < 0.6 ? 3 : 0.5 + Math.abs(v) * 0.03 + drag;
 
     this.handbrake = input.handbrake;
-    const tyre = s.grip * grip;
+    const tyre = s.grip * grip * (1 - Math.min(0.55, wet * 0.4));
     for (const i of WHEELS) {
       const locked = input.handbrake && i > 1;
       this.controller.setWheelEngineForce(i, locked ? 0 : (push * s.mass) / 4);
@@ -182,6 +189,8 @@ export class Vehicle {
     const leanTo = s.kind === 'bike' ? THREE.MathUtils.clamp(Math.atan2(v * av.y, Math.max(6, this.load)), -0.9, 0.9) : 0;
     this.lean += (leanTo - this.lean) * (1 - Math.exp(-dt * 7));
 
+    this.rideStunt(input, contacts, v, dt);
+    if (this.airborne && this.extraLoad < 1) this.airControl(input, dt);
     this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
     const roll = (v / this.visual.wheelRadius) * dt;
     this.spin[0] += roll;
@@ -218,7 +227,7 @@ export class Vehicle {
       const angle = (this.steer / this.stats.steer) * 1.9;
       steeringWheel.node.quaternion.copy(steeringWheel.base).multiply(turn.setFromAxisAngle(steeringWheel.axis, angle));
     }
-    if (!this.riderLocked) driver?.update();
+    if (!this.riderLocked) driver?.update(Math.abs(this.speed()), this.lean);
     this.visual.flames.update(this.boosting);
   }
 
@@ -277,7 +286,14 @@ export class Vehicle {
     const av = this.body.angvel();
     const spin = side.set(av.x, av.y, av.z).applyQuaternion(inverse);
     const bike = this.stats.kind === 'bike';
-    const [rollPull, rollDamp, pitchPull, pitchDamp] = grounded ? (bike ? [140, 22, 14, 5] : [28, 6, 4, 2]) : [14, 5, 9, 4];
+    const moonAir = !grounded && this.extraLoad < 1;
+    const [rollPull, rollDamp, pitchPull, pitchDamp] = grounded
+      ? bike
+        ? [140, 22, this.stunt !== 0 ? 2 : 14, 5]
+        : [28, 6, 4, 2]
+      : moonAir
+        ? [4, 2, 3, 1.5]
+        : [14, 5, 9, 4];
     const twist = error.set((error.x * pitchPull - spin.x * pitchDamp) * this.inertia.x, 0, (error.z * rollPull - spin.z * rollDamp) * this.inertia.z);
     twist.multiplyScalar(dt).applyQuaternion(this.rot);
     this.body.applyTorqueImpulse(twist, true);
@@ -293,7 +309,32 @@ export class Vehicle {
     spin.set(THREE.MathUtils.clamp(x, -2.5, 2.5), THREE.MathUtils.clamp(y, -3.5, 3.5), THREE.MathUtils.clamp(z, -2.5, 2.5));
     if (spin.x !== x || spin.y !== y || spin.z !== z) this.body.setAngvel(spin.applyQuaternion(q), true);
     const v = this.body.linvel();
-    if (v.y > 9) this.body.setLinvel({ x: v.x, y: 9, z: v.z }, true);
+    const lift = this.extraLoad < 1 ? 16 : 9;
+    if (v.y > lift) this.body.setLinvel({ x: v.x, y: lift, z: v.z }, true);
+    if (this.extraLoad < 1 && v.y < -7) this.body.setLinvel({ x: v.x, y: -7, z: v.z }, true);
+  }
+
+  private rideStunt(input: DriveInput, contacts: number[], v: number, dt: number): void {
+    if (this.stats.kind !== 'bike') {
+      this.stunt = 0;
+      return;
+    }
+    const want = input.wheelie && v > 5 ? 1 : input.stoppie && v > 6 ? -1 : 0;
+    this.stunt += (want - this.stunt) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(this.stunt) < 0.08 || contacts.length < 1) return;
+    const pitch = this.forward.y;
+    const torque = this.stunt * this.stats.mass * (1.8 + Math.abs(input.steer) * 0.4 - pitch * this.stunt * 1.6);
+    const axis = side.set(1, 0, 0).applyQuaternion(this.rot);
+    this.body.applyTorqueImpulse({ x: axis.x * torque * dt, y: axis.y * torque * dt, z: axis.z * torque * dt }, true);
+    const lost = Math.abs(pitch) > 0.72 || (Math.abs(this.stunt) > 0.4 && v < 3.2) || Math.abs(input.steer) > 0.92;
+    if (lost) this.fallen = true;
+  }
+
+  private airControl(input: DriveInput, dt: number): void {
+    const yaw = input.steer * 0.55 * dt;
+    const pitch = (input.throttle - input.brake) * 0.35 * dt;
+    const av = this.body.angvel();
+    this.body.setAngvel({ x: av.x + pitch, y: av.y + yaw, z: av.z }, true);
   }
 }
 

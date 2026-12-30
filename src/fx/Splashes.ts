@@ -33,7 +33,7 @@ export class Splashes {
     const mat = this.points.material as THREE.PointsMaterial;
     mat.color.set(kind === 'water' ? 0x9fd4ea : kind === 'dust' ? 0xb7b1a6 : 0x6b4a2c);
     mat.size = kind === 'dust' ? 0.14 : 0.12;
-    const count = kind === 'dust' ? 3 : 5;
+    const count = kind === 'water' ? Math.min(14, 4 + Math.floor(speed * 0.45)) : kind === 'dust' ? 3 : 5;
     for (let i = 0; i < count; i++) {
       const idx = this.cursor++ % this.count;
       this.positions[idx * 3] = origin.x + (Math.random() - 0.5) * 1.4;
@@ -42,7 +42,7 @@ export class Splashes {
       this.velocities[idx * 3] = (Math.random() - 0.5) * (2 + speed * 0.08);
       this.velocities[idx * 3 + 1] = 1.6 + Math.random() * (kind === 'dust' ? 1.2 : 3.2);
       this.velocities[idx * 3 + 2] = (Math.random() - 0.5) * (2 + speed * 0.08);
-      this.life[idx] = kind === 'dust' ? 0.9 : 0.55;
+      this.life[idx] = kind === 'water' ? 0.7 + Math.min(0.4, speed * 0.02) : kind === 'dust' ? 0.9 : 0.55;
     }
     (this.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }

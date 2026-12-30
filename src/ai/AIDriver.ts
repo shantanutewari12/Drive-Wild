@@ -43,6 +43,9 @@ export class AIDriver {
       steer,
       handbrake: false,
       nitro: false,
+      wheelie: false,
+      stoppie: false,
+      horn: false,
     };
   }
 }

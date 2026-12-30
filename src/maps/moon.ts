@@ -24,19 +24,19 @@ const CRATERS = [
 
 function moonHeight(x: number, z: number): number {
   let y =
-    Math.sin(x * 0.03) * 0.35 +
-    Math.cos(z * 0.025) * 0.28 +
-    Math.sin((x + z) * 0.015) * 0.22 +
+    Math.sin(x * 0.03) * 0.7 +
+    Math.cos(z * 0.025) * 0.55 +
+    Math.sin((x + z) * 0.015) * 0.4 +
     Math.max(0, 7 - Math.hypot(x - 160, z + 80) * 0.045) +
     Math.max(0, 6 - Math.hypot(x + 190, z - 70) * 0.04);
   for (const c of CRATERS) {
     const d = Math.hypot(x - c.x, z - c.z);
     if (d < c.r) y -= (1 - d / c.r) * 0.18;
-    else if (d < c.r + 2.2) y += 0.22;
+    else if (d < c.r + 2.4) y += 0.62;
   }
   const onTrack = Math.abs(Math.hypot(x, z) - 34) < 10;
   const nearSpawn = Math.hypot(x - 34, z) < 16;
-  if (onTrack || nearSpawn) y *= 0.12;
+  if (onTrack || nearSpawn) y *= 0.28;
   return y + edgeRise(x, z, 20);
 }
 
