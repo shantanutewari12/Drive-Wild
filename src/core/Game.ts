@@ -257,7 +257,7 @@ export class Game {
     this.hud.hideLoader();
     this.buildWorld();
     this.hud.showMenu(false);
-    this.hud.showHud(true);
+    this.hud.showHud(true, CARS[this.save.carId].kind === 'bike');
     this.running = true;
     this.paused = false;
     document.body.classList.add('is-playing');
@@ -409,7 +409,7 @@ export class Game {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.renderer.info.reset();
     this.time += dt;
-    const drive = this.crashT >= 0 ? { throttle: 0, brake: 1, steer: 0, handbrake: true, nitro: false, wheelie: false, stoppie: false, horn: false } : this.input.sample();
+    const drive = this.crashT >= 0 ? { throttle: 0, brake: 1, steer: 0, handbrake: true, nitro: false, wheelie: false, stoppie: false, horn: false, reverse: false } : this.input.sample();
     if (this.input.pausePressed) this.setPaused(!this.paused);
     if (this.input.cameraPressed) this.camMode = ((this.camMode + 1) % 3) as CamMode;
 
@@ -472,7 +472,7 @@ export class Game {
       this.updateWaterView(carPos);
       this.followSun();
       const kmh = this.vehicle.speed() * 3.6;
-      this.hud.setSpeed(kmh, drive.throttle);
+      this.hud.setSpeed(kmh, drive.throttle || drive.wheelie ? 1 : 0);
       this.hud.setNitro(this.vehicle.nitro);
       this.keepOnRoad(dt, drive.throttle);
       const now = performance.now();
@@ -768,5 +768,6 @@ export class Game {
     this.renderer.setSize(view.w, view.h);
     this.post?.setSize(view.w, view.h);
     this.hud.syncReset(this.running);
+    if (this.running) this.hud.showHud(true, this.vehicle?.stats.kind === 'bike');
   }
 }

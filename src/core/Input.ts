@@ -9,11 +9,12 @@ export interface DriveInput {
   wheelie: boolean;
   stoppie: boolean;
   horn: boolean;
+  reverse: boolean;
 }
 
 export class Input {
   keys = new Set<string>();
-  touch: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false, wheelie: false, stoppie: false, horn: false };
+  touch: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false, wheelie: false, stoppie: false, horn: false, reverse: false };
   tiltSteer = 0;
   useTilt = false;
   cameraPressed = false;
@@ -62,7 +63,8 @@ export class Input {
     this.resetPressed = reset && !this.resetLatch;
     this.resetLatch = reset;
 
-    const steerTouch = this.useTilt ? this.tiltSteer : this.touch.steer;
+    const buttonSteer = this.touch.steer !== 0;
+    const steerTouch = buttonSteer || !this.useTilt ? this.touch.steer : this.tiltSteer;
     return {
       throttle: Math.max(kbThrottle, this.touch.throttle),
       brake: Math.max(kbBrake, this.touch.brake),
@@ -72,6 +74,7 @@ export class Input {
       wheelie: this.down(KEYS.wheelie) || this.touch.wheelie,
       stoppie: this.down(KEYS.stoppie) || this.touch.stoppie,
       horn: this.down(KEYS.horn) || this.touch.horn,
+      reverse: this.touch.reverse,
     };
   }
 }

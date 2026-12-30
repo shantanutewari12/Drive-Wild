@@ -45,6 +45,7 @@ export class AIDriver {
       nitro: false,
       wheelie: false,
       stoppie: false,
+      reverse: false,
       horn: false,
     };
   }

@@ -153,9 +153,14 @@ export class Vehicle {
     const drag = (v > 3 ? (1 - grip) * 5 : 0) + wet * (7 + Math.abs(v) * 0.45);
     let push = 0;
     let brake = 0;
-    if (input.brake > 0 && v > 0.5) brake = s.brake * input.brake;
-    else if (input.brake > 0) push = -s.accel * 0.45 * input.brake * Math.max(0, 1 + v / 10);
-    else if (input.throttle > 0) push = s.accel * (canBoost ? (wet > 0.05 ? 1.15 : 1.5) : 1) * (1 - wet * 0.55) * input.throttle * Math.max(0, 1 - pace * pace) - drag;
+    const bike = s.kind === 'bike';
+    const throttle = input.throttle > 0 ? input.throttle : bike && input.wheelie ? 0.72 : 0;
+    const braking = input.brake > 0 || (bike && input.stoppie);
+    if (input.reverse && v < 0.8) push = -s.accel * 0.55 * Math.max(0, 1 + v / 8);
+    else if (input.reverse) brake = s.brake;
+    else if (braking && v > 0.5) brake = s.brake * Math.max(input.brake, bike && input.stoppie ? 0.85 : 0);
+    else if (braking) push = -s.accel * 0.45 * Math.max(input.brake, 0.7) * Math.max(0, 1 + v / 10);
+    else if (throttle > 0) push = s.accel * (canBoost ? (wet > 0.05 ? 1.15 : 1.5) : 1) * (1 - wet * 0.55) * throttle * Math.max(0, 1 - pace * pace) - drag;
     else brake = Math.abs(v) < 0.6 ? 3 : 0.5 + Math.abs(v) * 0.03 + drag;
 
     this.handbrake = input.handbrake;
@@ -319,7 +324,7 @@ export class Vehicle {
       this.stunt = 0;
       return;
     }
-    const want = input.wheelie && v > 5 ? 1 : input.stoppie && v > 6 ? -1 : 0;
+    const want = input.wheelie && v > 2.2 ? 1 : input.stoppie && v > 3 ? -1 : 0;
     this.stunt += (want - this.stunt) * (1 - Math.exp(-dt * 6));
     if (Math.abs(this.stunt) < 0.08 || contacts.length < 1) return;
     const pitch = this.forward.y;

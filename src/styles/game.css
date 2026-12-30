@@ -94,14 +94,15 @@ body.is-touch .reset-desk { display: none; }
 }
 
 .touch { position: absolute; inset: 0; pointer-events: none; }
-.touch button { pointer-events: auto; touch-action: none; user-select: none; }
-.touch button.held { background: rgba(212, 101, 26, 0.9); }
-.steer-pad, .aux-pad, .pedals { position: absolute; display: flex; gap: 10px; }
+.touch button, .stunts-desk button { pointer-events: auto; touch-action: none; user-select: none; }
+.touch button.held, .stunts-desk button.held { background: rgba(212, 101, 26, 0.9); }
+.steer-pad, .aux-pad, .pedals { position: absolute; display: flex; gap: 8px; }
 .steer-pad button, .pedals button, .aux-pad button {
-  min-width: 72px; min-height: 72px; padding: 6px 4px; font-size: 14px; font-weight: 700;
-  background: rgba(12,20,16,0.78); white-space: normal; line-height: 1.05;
+  min-width: 64px; min-height: 48px; padding: 6px 4px; font-size: 13px; font-weight: 700;
+  background: rgba(12,20,16,0.82); white-space: normal; line-height: 1.05;
 }
-.pedals button[data-act="gas"] { background: rgba(212, 101, 26, 0.88); }
+.pedals button[data-act="gas"] { background: rgba(212, 101, 26, 0.9); }
+.pedals button[data-act="reverse"] { background: rgba(42, 74, 110, 0.9); }
 #btn-reset.need { outline: 3px solid #ffd27a; }
 
 #garage { display: grid; gap: 8px; margin: 8px 0; }
@@ -113,71 +114,78 @@ body.is-touch .reset-desk { display: none; }
 .avatar-row button { min-height: 44px; }
 
 body:not(.is-touch) .touch { display: none !important; }
-.stunts {
-  position: absolute; left: 50%; bottom: calc(78px + var(--safe-bottom)); transform: translateX(-50%);
-  display: flex; gap: 10px; pointer-events: none; z-index: 4;
+.stunts, .stunts-desk {
+  position: absolute; left: 50%; bottom: calc(18px + var(--safe-bottom)); transform: translateX(-50%);
+  display: flex; gap: 8px; pointer-events: none; z-index: 4;
 }
-.stunts button {
-  pointer-events: auto; min-width: 108px; min-height: 56px; font-size: 16px; font-weight: 800;
+.stunts button, .stunts-desk button {
+  pointer-events: auto; min-width: 96px; min-height: 48px; font-size: 15px; font-weight: 800;
   background: rgba(12,20,16,0.82); border: 0; color: #f4f1ea;
 }
-.stunts button.held { background: rgba(212, 101, 26, 0.92); }
-body.is-touch .stunts { bottom: calc(168px + var(--safe-bottom)); }
-body.is-touch.is-portrait .stunts { bottom: calc(210px + var(--safe-bottom)); }
-body.is-touch .stunts button { min-width: 92px; min-height: 52px; font-size: 14px; }
+.stunts button.held, .stunts-desk button.held { background: rgba(212, 101, 26, 0.92); }
+body.is-touch .stunts-desk { display: none !important; }
 
 body.is-touch #minimap {
-  top: calc(58px + var(--safe-top)); bottom: auto; left: calc(8px + var(--safe-left));
-  width: 72px; height: 72px;
+  top: calc(54px + var(--safe-top)); bottom: auto; left: calc(8px + var(--safe-left));
+  width: 64px; height: 64px;
 }
 body.is-touch .speedo {
-  left: 50%; right: auto; top: calc(54px + var(--safe-top)); bottom: auto; transform: translateX(-50%);
-  width: 84px; height: 84px;
+  left: auto; right: calc(10px + var(--safe-right)); top: calc(54px + var(--safe-top)); bottom: auto; transform: none;
+  width: 72px; height: 72px;
 }
-body.is-touch #speed-val { font-size: 26px; }
+body.is-touch #speed-val { font-size: 22px; }
 body.is-touch .nitro-wrap {
-  left: 50%; right: auto; top: calc(144px + var(--safe-top)); bottom: auto; transform: translateX(-50%);
-  width: 108px;
+  left: auto; right: calc(10px + var(--safe-right)); top: calc(132px + var(--safe-top)); bottom: auto; transform: none;
+  width: 72px; padding: 4px 6px;
 }
-body.is-touch .update-btn { top: calc(196px + var(--safe-top)); }
+body.is-touch .nitro-label { font-size: 9px; margin-bottom: 3px; }
+body.is-touch .update-btn { top: calc(168px + var(--safe-top)); }
+body.is-touch #race-info { max-width: 46vw; font-size: 12px; padding: 6px 8px; }
+body.is-touch #btn-pause, body.is-touch #btn-exit { min-height: 40px; min-width: 60px; padding: 8px 10px; }
 
 body.is-touch.is-portrait .steer-pad {
   left: calc(10px + var(--safe-left)); bottom: calc(12px + var(--safe-bottom));
 }
-body.is-touch.is-portrait .steer-pad button { width: 76px; height: 76px; }
+body.is-touch.is-portrait .steer-pad button { width: 78px; height: 78px; font-size: 22px; }
 body.is-touch.is-portrait .aux-pad {
-  left: calc(10px + var(--safe-left)); bottom: calc(100px + var(--safe-bottom)); flex-direction: column;
+  left: calc(10px + var(--safe-left)); right: calc(10px + var(--safe-right));
+  bottom: calc(176px + var(--safe-bottom)); justify-content: center; flex-wrap: nowrap; gap: 6px;
 }
-body.is-touch.is-portrait .aux-pad button { width: 84px; min-height: 52px; height: 52px; font-size: 13px; }
+body.is-touch.is-portrait .aux-pad button { width: 64px; min-height: 40px; height: 40px; font-size: 11px; padding-left: 2px; padding-right: 2px; }
 body.is-touch.is-portrait .pedals {
   right: calc(10px + var(--safe-right)); bottom: calc(12px + var(--safe-bottom));
-  display: grid; grid-template-columns: 78px 78px; gap: 8px;
+  display: grid; grid-template-columns: 72px 72px; gap: 8px;
 }
-body.is-touch.is-portrait .pedals { grid-template-columns: 86px 86px; }
-body.is-touch.is-portrait .pedals button { width: 86px; height: 64px; min-height: 64px; font-size: 12px; }
-body.is-touch.is-portrait .pedals button[data-act="gas"] { grid-column: 1 / -1; width: 100%; height: 72px; font-size: 20px; }
+body.is-touch.is-portrait .pedals button { width: 72px; height: 52px; min-height: 52px; font-size: 13px; }
+body.is-touch.is-portrait .pedals button[data-act="gas"] { grid-column: 1 / -1; width: 100%; height: 68px; font-size: 20px; }
+body.is-touch.is-portrait .stunts {
+  left: 50%; bottom: calc(214px + var(--safe-bottom));
+}
+body.is-touch.is-portrait .stunts button { min-width: 88px; min-height: 44px; font-size: 13px; }
 
 body.is-touch.is-landscape .steer-pad {
-  left: calc(12px + var(--safe-left)); bottom: calc(14px + var(--safe-bottom));
+  left: calc(12px + var(--safe-left)); bottom: calc(12px + var(--safe-bottom));
 }
-body.is-touch.is-landscape .steer-pad button { width: 84px; height: 84px; }
+body.is-touch.is-landscape .steer-pad button { width: 72px; height: 72px; font-size: 22px; }
 body.is-touch.is-landscape .aux-pad {
-  left: calc(12px + var(--safe-left)); bottom: calc(110px + var(--safe-bottom));
+  left: calc(176px + var(--safe-left)); bottom: calc(96px + var(--safe-bottom)); transform: none;
 }
-body.is-touch.is-landscape .aux-pad button { min-width: 84px; height: 52px; min-height: 52px; font-size: 13px; }
+body.is-touch.is-landscape .aux-pad button { min-width: 56px; width: 56px; height: 40px; min-height: 40px; font-size: 11px; padding-left: 2px; padding-right: 2px; }
 body.is-touch.is-landscape .pedals {
-  right: calc(12px + var(--safe-right)); bottom: calc(14px + var(--safe-bottom));
+  right: calc(12px + var(--safe-right)); bottom: calc(12px + var(--safe-bottom));
   align-items: flex-end;
 }
-body.is-touch.is-landscape .pedals button { width: 84px; height: 64px; font-size: 12px; }
-body.is-touch.is-landscape .pedals button[data-act="gas"] { width: 92px; height: 84px; font-size: 18px; }
+body.is-touch.is-landscape .pedals button { width: 72px; height: 56px; font-size: 13px; }
+body.is-touch.is-landscape .pedals button[data-act="gas"] { width: 84px; height: 72px; font-size: 18px; }
+body.is-touch.is-landscape .stunts {
+  left: 50%; bottom: calc(144px + var(--safe-bottom));
+}
+body.is-touch.is-landscape .stunts button { min-width: 84px; min-height: 40px; font-size: 13px; }
 body.is-touch.is-landscape .speedo {
-  left: auto; right: calc(12px + var(--safe-right)); top: auto;
-  bottom: calc(112px + var(--safe-bottom)); transform: none;
+  right: calc(12px + var(--safe-right)); top: calc(52px + var(--safe-top));
 }
 body.is-touch.is-landscape .nitro-wrap {
-  left: auto; right: calc(12px + var(--safe-right)); top: auto;
-  bottom: calc(204px + var(--safe-bottom)); transform: none;
+  right: calc(12px + var(--safe-right)); top: calc(130px + var(--safe-top));
 }
 
 @media (max-width: 720px) {

@@ -40,16 +40,22 @@ export class HUD {
           </div>
           <div class="aux-pad">
             <button id="btn-reset" type="button">Reset</button>
-            <button data-act="camera" type="button">Camera</button>
+            <button data-act="camera" type="button">Cam</button>
+            <button data-act="horn" type="button">Horn</button>
+            <button data-act="nitro" type="button">Nitro</button>
+            <button data-act="hand" type="button">Hand</button>
           </div>
           <div class="pedals">
-            <button data-act="nitro" type="button">Nitro</button>
-            <button data-act="hand" type="button">Hand<br />brake</button>
+            <button data-act="reverse" type="button">Reverse</button>
             <button data-act="brake" type="button">Brake</button>
             <button data-act="gas" type="button">Gas</button>
           </div>
+          <div id="stunts" class="stunts hidden">
+            <button data-act="wheelie" type="button">Wheelie</button>
+            <button data-act="stoppie" type="button">Stoppie</button>
+          </div>
         </div>
-        <div id="stunts" class="stunts hidden">
+        <div id="stunts-desk" class="stunts stunts-desk hidden">
           <button data-act="wheelie" type="button">Wheelie</button>
           <button data-act="stoppie" type="button">Stoppie</button>
           <button data-act="horn" type="button">Horn</button>
@@ -136,9 +142,11 @@ export class HUD {
     this.menuEl.classList.toggle('hidden', !show);
   }
 
-  showHud(show: boolean): void {
+  showHud(show: boolean, bike = false): void {
     this.root.querySelector('#hud')!.classList.toggle('hidden', !show);
-    this.root.querySelector('#stunts')!.classList.toggle('hidden', !show);
+    const touch = document.body.classList.contains('is-touch');
+    this.root.querySelector('#stunts')!.classList.toggle('hidden', !show || !bike || !touch);
+    this.root.querySelector('#stunts-desk')!.classList.toggle('hidden', !show || !bike || touch);
     this.syncReset(show);
   }
 
